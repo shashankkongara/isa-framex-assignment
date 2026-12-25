@@ -207,18 +207,29 @@
     var r = (box || findVideo() || document.documentElement).getBoundingClientRect();
     return { left: Math.max(0, r.left), top: Math.max(0, r.top), right: Math.min(innerWidth, r.right), bottom: Math.min(innerHeight, r.bottom) };
   }
+  // The part of the player you can see: cut by the window and by YouTube's own header when the page is scrolled.
+  function seenRect() {
+    var r = playerRect(), low = r.bottom;
+    if (document.fullscreenElement || document.webkitFullscreenElement) return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, player: low };
+    var box = document.getElementById('movie_player'), mast = box && document.getElementById('masthead-container');
+    var m = mast && mast.getBoundingClientRect(), top = m && m.top <= 0 && m.bottom > 0 ? Math.max(r.top, m.bottom) : r.top;
+    if (box) low = box.getBoundingClientRect().bottom;
+    return { left: r.left, top: top, right: r.right, bottom: r.bottom, player: low };
+  }
   function place() {
     if (!host || !isOpen) return;
-    var r = playerRect(), w = r.right - r.left, hgt = r.bottom - r.top;
-    var gap = w < 560 ? 8 : 16, bottomGap = hgt < 460 ? 56 : 84;
-    var pw = Math.min(view === 'compare' ? 820 : 372, Math.max(260, w - gap * 2));
-    var ph = Math.max(260, hgt - gap - bottomGap);
-    var top = r.top + gap;
-    // A player scrolled partly out of view: keep the panel on screen.
-    if (top + ph > innerHeight - 8) ph = Math.max(220, innerHeight - 8 - top);
+    var r = seenRect(), w = r.right - r.left, hgt = r.bottom - r.top;
+    var gap = w < 560 || hgt < 460 ? 8 : 16, bottomGap = hgt < 460 ? 56 : 84;
+    var pw = Math.min(view === 'compare' ? 820 : 372, Math.max(200, w - gap * 2));
+    var top = r.top + gap, ph = Math.min(r.player - bottomGap, r.bottom - 8) - top;
+    // Too short even for the compact layout: use the room over the player's buttons as well.
+    if (ph < 240) ph = Math.min(240, r.bottom - 8 - top);
+    // The player is scrolled away: stay on screen, so an answer can still be read.
+    if (ph < 150) { ph = Math.min(260, innerHeight - 16); top = Math.max(8, Math.min(top, innerHeight - 8 - ph)); }
     var s = ui.panel.style;
     s.width = pw + 'px'; s.height = ph + 'px'; s.top = top + 'px'; s.left = Math.max(8, r.right - gap - pw) + 'px';
-    ui.panel.classList.toggle('small', ph < 420);
+    ui.panel.classList.toggle('small', ph < 560);
+    ui.panel.classList.toggle('tiny', ph < 400);
     ui.panel.classList.toggle('tight', pw < 600);
   }
   var placeTimer = 0, orbOff = 0;

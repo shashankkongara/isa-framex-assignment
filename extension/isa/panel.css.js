@@ -196,6 +196,10 @@
     '@keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}',
     '@keyframes rise{from{opacity:0;transform:translateY(8px)}}',
     '@keyframes shimmer{to{background-position:-200% 0}}',
+    // Short players: the orb and the suggestions give way, the header and the box to type in never do.
+    '.small{padding-bottom:10px}.small.empty .orbwrap{padding:10px 0 12px;gap:8px}.small.empty .orb{width:64px;height:64px}.small .chips{flex:0 1 auto;min-height:0;max-height:80px;overflow-y:auto;scrollbar-width:none;padding-bottom:0;margin-bottom:10px}',
+    '.small.voice .orb{width:84px;height:84px}.small.voice .orbwrap{padding:12px 0 10px}',
+    '.tiny{padding:4px 12px 8px}.tiny .head{height:38px}.tiny .bar{height:44px;border-radius:22px}.tiny:not(.voice) .orbwrap{display:none}.tiny .chips{flex-wrap:nowrap;max-height:none;overflow-x:auto;overflow-y:hidden;flex:none;margin-bottom:8px}.tiny .chip{flex:none;white-space:nowrap}',
     '@media (prefers-reduced-motion:reduce){.step,.toast,.step.run .sdot,.orb,.rib,.q,.moment,.hello,.status,.view.on,.cround,.cbadge{animation:none}.status{color:#aab1c2}.panel,.orb,.orbwrap{transition:none}}'
   ].join('');
   root.ISA = root.ISA || {}; root.ISA.css = CSS;

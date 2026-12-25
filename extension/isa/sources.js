@@ -291,7 +291,8 @@
           j = await notion(env, 'POST', '/pages', page);
         }
         var url = /^https:\/\/([\w-]+\.)?notion\.(so|com|site)\//.test(j.url || '') ? j.url : '';
-        return { data: { saved: true, title: title, where: at.title, address: url }, sources: url ? [{ title: title + ' \u00b7 Notion', url: url }] : [] };
+        if (url) env.run.saved = { title: title, url: url };
+        return { data: { saved: true, title: title, where: at.title, next: 'Unless something else was asked for, use final_answer now: one short sentence that the notes are saved in Notion. No address (a button that opens the page is shown under your answer), no summary of the notes, no moments.' }, sources: url ? [{ title: title + ' \u00b7 Notion', url: url }] : [] };
       } },
     { name: 'send_to_telegram', needs: 'telegram',
       description: 'Send a message to the person\'s own Telegram chat, the only one it can reach. Use it only when they ask for something to be sent to Telegram or to their phone.',

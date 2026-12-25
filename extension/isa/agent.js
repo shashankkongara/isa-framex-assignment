@@ -299,7 +299,14 @@
         continue;
       }
       bad = 0; env.run.callsLeft = MAX_CALLS - n;
-      if (s.tool === 'final_answer') return finish({ ok: true, reply: s.reply, thought: s.thought });
+      if (s.tool === 'final_answer') {
+        // Saved notes: the button to open them comes from the tool's result, never from what the model wrote.
+        if (env.run.saved) {
+          s.reply.saved = env.run.saved; s.reply.moments = [];
+          s.reply.answer = s.reply.answer.replace(/\[([^\]]*)\]\(https?:\/\/[^)\s]*notion\.[^)\s]*\)/g, '$1').replace(/[ \t]*[:(]?[ \t]*https?:\/\/[^\s)]*notion\.(so|com|site)[^\s)]*\)?/g, '').trim() || 'Your notes are saved in Notion.';
+        }
+        return finish({ ok: true, reply: s.reply, thought: s.thought });
+      }
 
       var step = { n: steps.length + 1, thought: s.thought, tool: s.tool, args: s.args, ok: true, result: null }, image = null, key = s.tool + JSON.stringify(s.args), ts = Date.now();
       steps.push(step);

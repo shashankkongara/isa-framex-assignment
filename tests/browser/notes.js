@@ -108,6 +108,12 @@ const CAPTIONS = JSON.stringify({ events: [
     const watch = stub.log.filter((l) => /"fileData"/.test(JSON.stringify(l.body)))[0]; assert.strictEqual(watch.body.contents[0].parts[0].fileData.fileUri, 'https://www.youtube.com/watch?v=aircAruvnKk');
     assert(!/ntn_test_secret|AAAAAAAAAA/.test(JSON.stringify(stub.log.map((l) => l.body)))); step('Notion got the notes with a list of real sources; Telegram got the message; the model never saw a token');
 
+    // --- the end: one short sentence and a button with the saved page's own address, which opens it
+    const last = await pg.evaluate(() => { const r = document.getElementById('isa-ask-host').shadowRoot, l = r.querySelectorAll('.openit'), a = l[0].closest('.a').textContent; return { n: l.length, href: l[0].href, text: a, twice: [...r.querySelectorAll('.sources a')].filter((x) => x.href === l[0].href).length, moments: r.querySelectorAll('.moment').length }; });
+    assert.strictEqual(last.n, 1); assert.strictEqual(last.twice, 0); assert.strictEqual(last.moments, 0); assert(/^(\[Test server\] )?Your notes are in Notion, in Course notes\s*Open in Notion/.test(last.text) && last.text.length < 120, last.text); assert(!/made-up/.test(last.text + last.href));
+    await ctx.route(/notion\.(so|com)/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>page</title>' }));
+    const [opened] = await Promise.all([ctx.waitForEvent('page'), P('.openit').click()]); await opened.waitForLoadState(); assert.strictEqual(opened.url(), last.href); await opened.close(); await pg.bringToFront(); step('it ends with one short sentence and "Open in Notion", which opens the saved page');
+
     // --- stopping while it waits
     await P('#isa-q').fill('Make notes'); await pg.keyboard.press('Enter'); await P('.askp').waitFor({ timeout: 15000 }); await P('#isa-q').press('Escape');
     await pg.waitForFunction(() => /Stopped\./.test(document.getElementById('isa-ask-host').shadowRoot.querySelector('.view.on').textContent)); assert.strictEqual(await P('.askp').count(), 0); step('Escape while it waits stops the run');

@@ -589,6 +589,11 @@
     if (turn.steps) stepsDone(slot, turn);
     if (turn.failed) { clear(slot.body); slot.body.appendChild(h('p', 'err', turn.failed)); jsonTag(slot.box, turn); scrollDown(); return; }
     renderText(slot.body, turn.reply.answer);
+    var saved = turn.reply.saved && /^https:\/\/([\w-]+\.)?notion\.(so|com|site)\//.test(turn.reply.saved.url) ? turn.reply.saved : null;
+    if (saved) {
+      var open = h('a', 'openit', 'Open in Notion'); open.href = saved.url; open.target = '_blank'; open.rel = 'noopener noreferrer'; open.title = saved.title || '';
+      open.appendChild(icon(['M7 17L17 7', 'M9 7h8v8'])); slot.body.appendChild(open);
+    }
     (turn.notes || []).forEach(function (n) { slot.body.appendChild(h('p', 'err', n)); });
     if (turn.reply.moments && turn.reply.moments.length) {
       var ms = h('div', 'moments');
@@ -602,10 +607,11 @@
       slot.box.appendChild(ms);
     }
     var foot = h('div', 'foot'), srcBox = null;
-    if (turn.sources && turn.sources.length) {
+    var others = (turn.sources || []).filter(function (s) { return !saved || s.url !== saved.url; });
+    if (others.length) {
       var sb = h('button', '', 'Sources \u25b8'); sb.type = 'button'; sb.setAttribute('aria-expanded', 'false');
       srcBox = h('div', 'sources'); srcBox.style.display = 'none';
-      turn.sources.slice(0, 8).forEach(function (s) {
+      others.slice(0, 8).forEach(function (s) {
         if (!/^https?:\/\//.test(s.url)) return;
         var l = h('a', '', s.title || s.url); l.href = s.url; l.target = '_blank'; l.rel = 'noopener noreferrer'; srcBox.appendChild(l);
       });

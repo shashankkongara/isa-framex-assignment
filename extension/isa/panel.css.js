@@ -196,6 +196,7 @@
     '@keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}',
     '@keyframes rise{from{opacity:0;transform:translateY(8px)}}',
     '@keyframes shimmer{to{background-position:-200% 0}}',
+    '.openit{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;height:40px;margin:10px 0 2px;padding:0 14px 0 18px;border-radius:20px;background:linear-gradient(135deg,#3b82f6,#22b8ea);color:#fff;font-size:14px;font-weight:600;text-decoration:none}.openit svg{width:18px;height:18px}.openit:hover{filter:brightness(1.12)}.openit:focus-visible{outline:2px solid #a9d8ff;outline-offset:2px}',
     // Short players: the orb and the suggestions give way, the header and the box to type in never do.
     '.small{padding-bottom:10px}.small.empty .orbwrap{padding:10px 0 12px;gap:8px}.small.empty .orb{width:64px;height:64px}.small .chips{flex:0 1 auto;min-height:0;max-height:80px;overflow-y:auto;scrollbar-width:none;padding-bottom:0;margin-bottom:10px}',
     '.small.voice .orb{width:84px;height:84px}.small.voice .orbwrap{padding:12px 0 10px}',

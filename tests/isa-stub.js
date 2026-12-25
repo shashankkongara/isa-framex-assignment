@@ -68,7 +68,7 @@ function agentReply(msgs) {
     if (!has('look_up_wikipedia')) return step('Check the homing claim.', 'look_up_wikipedia', { topic: 'Limpet' });
     if (names.filter((t) => t === 'save_to_notion').length < 2) return step('Every source is in. Save the finished notes.', 'save_to_notion', Object.assign({}, save, { markdown: NOTES + '\n\n- A viewer says the scar is called a home scar.' }));
     if (/telegram/.test(q) && !has('send_to_telegram')) return step('Tell their phone.', 'send_to_telegram', { text: 'Your notes on Between the Tides are in Notion.' });
-    return end(res('save_to_notion').saved ? 'Your notes are in Notion, in ' + res('save_to_notion').where + '.' : 'Not saved.');
+    return end(res('save_to_notion').saved ? 'Your notes are in Notion, in ' + res('save_to_notion').where + ': https://www.notion.so/made-up-by-the-model' : 'Not saved.');
   }
   if (/look and remind/.test(q)) {
     if (n === 0) return step('First find where the anemone comes up.', 'search_captions', { query: 'anemone' });

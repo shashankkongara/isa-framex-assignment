@@ -6,7 +6,8 @@
   var DEFAULTS = { provider: 'gemini', models: { gemini: 'gemini-helium', ollama: '', anthropic: 'claude-haiku-5-5', openai: 'gpt-6.2-sol' },
     source: 'paste', keys: {}, bases: {}, links: {}, search: true, inspector: true, voice: true, button: true, agent: false };
 
-  // Keys are pasted here, or stay in KeyDeck on this Mac (isa/keydeck.js). Chrome only: Safari has no way to start the helper.
+  // Keys are pasted here. Only if the person switches on KeyDeck do they stay in that app instead (isa/keydeck.js): until then
+  // the helper is never contacted, and neither way falls back to the other. Chrome only: Safari has no way to start the helper.
   var deck = ISA.keydeck && api.runtime.connectNative && /^chrome-extension:/.test(root.location.protocol) ? ISA.keydeck.create(api.runtime, function (u, i) { return fetch(u, i); }) : null;
   // The settings as the calls need them. With KeyDeck a mark stands where each key would be, and `net` is the
   // fetch that has the helper add the real key.

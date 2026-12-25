@@ -307,7 +307,8 @@ result, and repeats until `final_answer` or `MAX_CALLS` (24). `brain.ask` is unt
 - Chrome autofill: a password field next to a text field looks like a sign-in form, and on sites with a saved login Chrome filled the site's email and password into Isa's key field and History search. Re-rendering after the save rebuilt the field, Chrome filled it again, and it flickered. The key field is now a text field masked with `-webkit-text-security`, History search is `type=search`, both carry unique names and password-manager ignore attributes, and a value that matches `:autofill` is never saved.
 
 ## Keys from KeyDeck
-- `settings.source` is `paste` or `keydeck`. `withKeys()` in `worker.js` gives every call its keys. With KeyDeck a random mark
+- `settings.source` is `paste` (the default) or `keydeck`, which is only ever stored when the person switches on **Use KeyDeck**.
+  Neither falls back to the other, and with `paste` the helper is never contacted. `withKeys()` in `worker.js` gives every call its keys. With KeyDeck a random mark
   stands where each key would be, and `net` (`isa/keydeck.js`) is the `fetch` that sends calls carrying the mark to the helper.
   A call without the mark goes out normally, so a link on a page the agent reads can't use a key.
 - `tools/keydeck/helper.js`: `front` talks to Chrome and holds no keys; `worker` is started by `keydeck run`, adds the key and

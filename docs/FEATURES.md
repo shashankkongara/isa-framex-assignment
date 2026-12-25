@@ -23,11 +23,10 @@ Click the sparkle button next to the FrameX button (or `⌥ Option` `⇧ Shift` 
 icon) pick a provider and paste your key: **Gemini**, **Claude**, **OpenAI**, or **Ollama** (free, on your
 computer; start it with `OLLAMA_ORIGINS="chrome-extension://*" ollama serve`). Keys stay in this browser.
 
-**Keys from KeyDeck** (Chrome on a Mac): run `bash tools/keydeck/install.sh` once, reload the extension and choose
-**KeyDeck** under Keys in Isa's settings. You approve with Touch ID, a small helper on the Mac makes the calls, and no key
-enters the browser. It asks again after an hour without use, or when Chrome or the extension restarts. **Paste** works as
-before, and you can switch at any time.
-
+**Optional: KeyDeck** (Chrome on a Mac). If you have the KeyDeck app, run `bash tools/keydeck/install.sh` once, reload the
+extension and switch on **Use KeyDeck** at the bottom of Isa's settings. You approve with Touch ID, a small helper on the Mac
+makes the calls, and no key enters the browser. It asks again after an hour without use, or when Chrome or the extension
+restarts. Switch it off to use your pasted keys again.
 
 <img src="images/isa-chat.png" alt="Isa answering in the player" width="380">
 

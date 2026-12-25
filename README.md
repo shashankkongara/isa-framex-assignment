@@ -67,16 +67,21 @@ Code: the loop is in [`extension/isa/agent.js`](extension/isa/agent.js), the too
 
 Isa also works in Edge, Brave, Arc and Safari (in Safari: Developer > **Add Temporary Extension…**, or `build.command` with Xcode).
 
-## Keys: Paste or KeyDeck
-Open Isa's settings and choose where the keys come from. You can switch at any time.
-
-- **Paste:** paste a Gemini key, and for notes a Notion token and a Telegram bot token. They stay in this browser, and the
-  page only ever sees the last four characters. Claude and OpenAI keys work too, and Ollama needs none.
-- **KeyDeck** (Chrome on a Mac with the [KeyDeck](https://github.com/shashankkongara/keydeck) app and Node 18 or newer): run
-  `bash tools/keydeck/install.sh` once and reload the extension. You approve with Touch ID. A small helper on the Mac makes the
-  calls, so no key enters the browser.
+## Add your key
+Click Isa's button in the player, open her settings (the sliders icon) and paste your **Gemini key**. To save notes, also paste
+a **Notion token**, and a **Telegram bot token** if you want messages. The keys stay in this browser, and the page only ever sees
+the last four characters. Claude and OpenAI keys work too, and Ollama needs none.
 
 For Telegram, make a bot with @BotFather, send it a message, then click **Find my chat** in the settings.
+
+### Optional: keep the keys in KeyDeck
+Only for Chrome on a Mac with the [KeyDeck](https://github.com/shashankkongara/keydeck) app and Node 18 or newer. It is off until
+you switch it on.
+1. Run `bash tools/keydeck/install.sh` once and reload the extension.
+2. Switch on **Use KeyDeck** at the bottom of Isa's settings.
+
+You approve with Touch ID. A small helper on the Mac makes the calls, so no key enters the browser. Switch it off to use your
+pasted keys again.
 
 ## Known limits
 - The search on X usually finds nothing.

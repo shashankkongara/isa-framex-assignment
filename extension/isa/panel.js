@@ -310,14 +310,6 @@
     sel.addEventListener('change', function () { patch({ model: sel.value }); });
     g.appendChild(row('Model', sel));
     var inDeck = settings.source === 'keydeck';
-    if (settings.canDeck) {
-      var from = h('div', 'seg'); from.setAttribute('role', 'group'); from.setAttribute('aria-label', 'Keys from');
-      [['paste', 'Paste'], ['keydeck', 'KeyDeck']].forEach(function (k) {
-        var b = h('button', settings.source === k[0] ? 'on' : '', k[1]); b.type = 'button';
-        b.addEventListener('click', function () { if (settings.source !== k[0]) { modelLists = {}; ui.linkNote = ui.modelNote = ''; patch({ source: k[0] }); } }); from.appendChild(b);
-      });
-      g.appendChild(row('Keys', from));
-    }
     if (prov.needsKey && inDeck) g.appendChild(row('Key', deckName(settings.keys[settings.provider])));
     else if (prov.needsKey) {
       // Not a password field: on a site where Chrome keeps a login (Netflix), a password field next to another text
@@ -333,7 +325,7 @@
       g.appendChild(row('Key', key));
     }
     v.appendChild(g);
-    if (inDeck && settings.deckError) v.appendChild(h('div', 'note', settings.deckError));
+    if (inDeck && settings.deckError) v.appendChild(h('div', 'note', settings.deckError));      // next to the key it explains, in view
     var g2 = h('div', 'group');
     if (settings.provider !== 'ollama') g2.appendChild(switchRow('Web search', settings.search, function (on) { patch({ search: on }); }));
     g2.appendChild(switchRow('Reply inspector', settings.inspector, function (on) { patch({ inspector: on }); }));
@@ -347,11 +339,17 @@
       tg.addEventListener('click', function () { tg.textContent = 'Looking'; send({ isa: 'telegramChat' }).then(function (r) { if (r && r.settings) settings = r.settings; ui.linkNote = r && r.error || ''; renderSettings(); }); });
       g3.appendChild(row('Telegram chat', tg));
     }
-    if (inDeck && settings.pasted) {
-      var old = h('button', 'chip', 'Remove'); old.type = 'button'; old.addEventListener('click', function () { patch({ forget: true }); });
-      g3.appendChild(row('Pasted keys', old));
-    }
     v.appendChild(g3);
+    // Typing the keys in here is the normal way. KeyDeck is an extra for people who have it: off until they switch it on.
+    if (settings.canDeck) {
+      var g4 = h('div', 'group');
+      g4.appendChild(switchRow('Use KeyDeck', inDeck, function (on) { modelLists = {}; ui.linkNote = ui.modelNote = ''; patch({ source: on ? 'keydeck' : 'paste' }); }));
+      if (inDeck && settings.pasted) {
+        var old = h('button', 'chip', 'Remove'); old.type = 'button'; old.addEventListener('click', function () { patch({ forget: true }); });
+        g4.appendChild(row('Pasted keys', old));
+      }
+      v.appendChild(g4);
+    }
     if (ui.linkNote) v.appendChild(h('div', 'note', ui.linkNote));
     if (ui.modelNote) v.appendChild(h('div', 'note', ui.modelNote));
     if (!modelLists[settings.provider] && (!prov.needsKey || settings.keys[settings.provider])) loadModels();

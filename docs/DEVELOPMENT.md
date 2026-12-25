@@ -240,6 +240,44 @@ Not built: suggestions that appear over the video by themselves.
 - Changing Netflix's player may be against its terms of use; say so in the README.
 
 
+## Agent mode (3.0)
+
+`agent.js` runs in the worker. `run()` sends the conversation, checks the step (`checkStep`), runs one tool, appends the
+result, and repeats until `final_answer` or `MAX_CALLS` (24). `brain.ask` is untouched: Agent off behaves as before.
+
+- A step is JSON, `{thought, action: {tool, arguments}}`, with one `anyOf` branch per tool (`STEP_SCHEMA`). It uses the
+  structured output that `providers.js` already has, so all four providers work, Ollama included. The providers' own
+  function calling would need four more clients and passing back their call ids.
+- `search_captions`, `read_captions`, `look_up_wikipedia` and `calculate` run in the worker. `look_at_frame` and `remind_at` need
+  the player: the worker posts `tool`, the panel does it (`runPanelTool`) and posts `toolResult`, 15 s at most
+  (`ask_person`: 30 minutes).
+- `frameAt` pauses, seeks, waits until the player is there, grabs, and always seeks back (also after Stop).
+- Reminders live in the page (`reminders`, checked every second) and are gone when the page reloads or the video changes.
+  They wait while `looking`, or the agent's own jump forward would set them off.
+- Pictures go to the model but never into steps, the log or History. The log is not kept in History either.
+- Test: `tests/isa-agent.test.js` and `node tests/browser/agent.js`. The stand-in server takes the agent's next step from
+  the tool results it is sent.
+
+### Sources, Notion and Telegram (`sources.js`)
+
+- Tools with `needs` are offered only when they can work (`env.can`), so the schema and system prompt are built for each run.
+- Transcripts: a third-party transcript service was left out on purpose. It returns the same YouTube captions, so it adds
+  a key and a cost but no accuracy. `watchVideo` is the independent source: Gemini opens the public video itself
+  (`fileData.fileUri`, 0.2 frames a second, at most 30 minutes a call). It is asked for no times; the captions have them.
+- Reddit closed its open JSON in 2026 and X charges for each post read, so both go through the model provider's own web search
+  with `site:`. Only results from that site count. A search without a page behind it is reported as nothing found, because
+  the text is then the model's memory.
+- `read_page` takes an id, never an address, so text on a page can't make the agent send data to an address. No cookies, public
+  hosts only. A service worker has no DOM parser: `pageText` works by pattern.
+- `save_to_notion` refuses until `ask_person` was answered, refuses once while sources are untried, and asks for a yes when
+  the place is not the one named in the answer. `sourceList` is written from what the tools returned.
+- Notion version 2026-03-11 with `markdown_version: "v2"`. A personal access token can make a private page without a parent; an
+  internal connection needs a parent and only sees pages shared with it.
+- Chrome stops the worker after 30 quiet seconds: the panel sends `ping` every 15 s while the agent works. A 75 s fetch survives with it.
+- 429 and 5xx from the model are waited for (10, 30, 60 s). A provider that refuses the schema as too complex gets `looseSchema`.
+- The log holds the titles of Notion pages that were offered. Read it before publishing it.
+- Test: `tests/isa-sources.test.js`, `node tests/browser/notes.js` (`WAIT=40` leaves the question open that long).
+
 ## Compare, History clean-up (1.15 to 2.0)
 
 - Compare (header button with two columns): `show('compare')` adds `.wide` to the panel and `place()` sizes it up to
@@ -267,3 +305,23 @@ Not built: suggestions that appear over the video by themselves.
 - JSON tag: when the Reply inspector is on, every answer gets a "JSON ✓ valid" / "valid after 1 retry" / "✗ rejected twice" tag that opens the raw reply and the check result. The raw copies are not saved in History.
 - Netflix stats overlay: Isa asks fill.js for the fill state before each question. That used to call `askPage()`, which opens Netflix's hidden stats panel with a synthetic Ctrl+Alt+Shift+D; the closing key went to Isa's focused host and Isa's key guard swallowed it, so the panel stayed open. Fixes: Isa's query sends `light: true` (no page stats), page.js never targets `isa-ask-host`, and Isa's key guard ignores untrusted (synthetic) key events.
 - Chrome autofill: a password field next to a text field looks like a sign-in form, and on sites with a saved login Chrome filled the site's email and password into Isa's key field and History search. Re-rendering after the save rebuilt the field, Chrome filled it again, and it flickered. The key field is now a text field masked with `-webkit-text-security`, History search is `type=search`, both carry unique names and password-manager ignore attributes, and a value that matches `:autofill` is never saved.
+
+## Keys from KeyDeck
+- `settings.source` is `paste` or `keydeck`. `withKeys()` in `worker.js` gives every call its keys. With KeyDeck a random mark
+  stands where each key would be, and `net` (`isa/keydeck.js`) is the `fetch` that sends calls carrying the mark to the helper.
+  A call without the mark goes out normally, so a link on a page the agent reads can't use a key.
+- `tools/keydeck/helper.js`: `front` talks to Chrome and holds no keys; `worker` is started by `keydeck run`, adds the key and
+  returns only the reply. It calls only the addresses in `SERVICES`: a new API path has to be added there.
+- `keydeck list` needs no Touch ID, so opening the settings never prompts. After a refusal nothing asks again for 5 seconds.
+- An open native port keeps the service worker running. It is closed as soon as nothing is unlocked or waiting.
+- `key` in the manifest fixes the extension ID, which `install.sh` allows. Chrome only: Safari can't start the helper.
+- **Limit:** another program running as the same user could change the installed `helper.js`, and KeyDeck's prompt would not notice,
+  because it doesn't check the files named in a command's arguments.
+- After changing `helper.js`, run `install.sh` again: Chrome uses the installed copy.
+- Tests: `node tests/isa-keydeck.test.js`, `node tests/browser/keydeck.js` (stand-in KeyDeck, real native messaging).
+
+## Models
+- Defaults: Gemini Helium (`gemini-helium`), Claude Haiku 5.5. The thinking level "low" is sent to Gemini 3 and later and to Helium,
+  which otherwise thinks at "high" and is slow (`/gemini-([3-9]|\d\d|helium)/` in `providers.js`, three places).
+- A web search for the agent is a call of its own in plain text: Gemini often skips the search when it also has to write JSON.
+  `search_web` asks up to three times until a page comes back, and text without a page behind it is not used.

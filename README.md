@@ -4,93 +4,97 @@
 
 # ISA FrameX
 
-A browser extension for YouTube and Netflix. It fills the frame, locks the highest quality, shows what is
-really playing, and adds **Isa**, an AI assistant that knows what you're watching.
-Works in Chrome, Edge, Brave, Arc and Safari (Mac). Firefox is not supported.
+A Chrome extension for YouTube and Netflix. It removes black bars, locks the best quality, and adds **Isa**, an AI agent
+that works on the video you are watching. Made by Shashank Kongara. Session 3 assignment of EAG V4 (The School of AI).
 
-<p align="center">
-  <img src="docs/images/before-after.png" alt="Before and after: black bars removed with one click" width="100%">
-</p>
+**Demo video:** _YouTube link goes here_
+
+## What the agent does
+Turn on **Agent** in Isa's panel and give it a task, for example:
+
+> Make notes from this video, save them to my Notion, then tell me on Telegram when it's done.
+
+Isa reads the captions, watches the video, checks comments, web pages, Reddit and Wikipedia, asks where to save, writes the
+notes, saves them and sends the message. One model call can't do this: it can't open pages, count reliably, ask you or save.
+
+## The loop
+1. Isa sends your request to the model.
+2. The model picks **one** tool and its arguments, as JSON.
+3. The extension checks the step, runs the tool and adds the result to the conversation.
+4. The **whole conversation so far** goes back to the model: the request, every tool call and every result.
+5. This repeats until the model gives the final answer, or stops after 24 calls.
+
+The panel shows every step: why, which tool with which arguments, and what came back. **Copy log** copies the full
+conversation. When a tool fails, the error says what to do instead. Some rules are in the code and not left to the model:
+full notes are not saved before you were asked where, or before every available source was tried.
+
+## Recorded examples
+Real runs with Gemini Helium on
+[NASA Simulation's Plunge Into a Black Hole: Explained](https://www.youtube.com/watch?v=chhcwk4-esM). Names of private Notion
+pages are removed from the logs, and long article texts are shortened. Each log says what was changed.
+
+| Example | Tools the agent used | Model calls | Log |
+|---|---|---|---|
+| "How many times is the word camera said in this video, and how many times a minute is that?" | `search_captions` → `calculate` | 3 | [count-1](logs/count-1.md), and two repeats: [count-2](logs/count-2-in-video.md) (in the demo video), [count-3](logs/count-3-inspector.md) |
+| "Make notes from this video, save them to my Notion, then tell me on Telegram when it's done." | `video_details` → `find_in_notion` → `ask_person` → `read_captions` → `watch_video` → `read_comments` → `read_page` → `search_web` (web) → `search_web` (Reddit) → `search_web` (X) → `look_up_wikipedia` → `save_to_notion` → `send_to_telegram` | 14 | [notes-notion-telegram](logs/notes-notion-telegram.md) |
+
+## The 15 tools
+| Tool | What it does |
+|---|---|
+| `search_captions` | Finds and counts every place a word or phrase is said |
+| `read_captions` | Reads exactly what is said in a part of the video |
+| `look_at_frame` | Takes the picture at one moment, then goes back to where you were |
+| `watch_video` | Has Gemini watch and listen to a part of a YouTube video |
+| `video_details` | Finds out what is playing and which sources it can have |
+| `read_comments` | Reads the top YouTube comments |
+| `search_web` | Searches the web, only Reddit, or only X |
+| `read_page` | Reads a page that was found in this run |
+| `look_up_wikipedia` | Looks up a topic or checks a claim |
+| `calculate` | Does exact arithmetic |
+| `remind_at` | Shows you a note when the video reaches a moment |
+| `ask_person` | Asks you a question and waits |
+| `find_in_notion` | Finds places in your Notion for the notes |
+| `save_to_notion` | Saves the notes, with a list of the sources really used |
+| `send_to_telegram` | Sends a message to your own Telegram chat |
+
+Code: the loop is in [`extension/isa/agent.js`](extension/isa/agent.js), the tools are there and in
+[`extension/isa/sources.js`](extension/isa/sources.js).
 
 ## Install
-**Chrome, Edge, Brave, Arc**
 1. Download this repository (Code > Download ZIP) and unzip it.
-2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, choose the `extension` folder.
-3. Pin ISA FrameX to the toolbar and reload the video page.
+2. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension` folder.
+3. Reload the YouTube or Netflix page and click the sparkle button in the player.
 
-To update: download again, click the reload icon on ISA FrameX in `chrome://extensions`, then reload the page.
+Isa also works in Edge, Brave, Arc and Safari (in Safari: Developer > **Add Temporary Extension…**, or `build.command` with Xcode).
 
-**Safari (Mac)**: Settings > Advanced > "Show features for web developers", then Developer >
-**Add Temporary Extension…** and choose `extension` (lasts until Safari quits). To keep it, double-click
-`build.command` (needs Xcode).
+## Keys: Paste or KeyDeck
+Open Isa's settings and choose where the keys come from. You can switch at any time.
 
-Netflix plays in one browser at a time on many plans: close it elsewhere first.
+- **Paste:** paste a Gemini key, and for notes a Notion token and a Telegram bot token. They stay in this browser, and the
+  page only ever sees the last four characters. Claude and OpenAI keys work too, and Ollama needs none.
+- **KeyDeck** (Chrome on a Mac with the [KeyDeck](https://github.com/shashankkongara/keydeck) app and Node 18 or newer): run
+  `bash tools/keydeck/install.sh` once and reload the extension. You approve with Touch ID. A small helper on the Mac makes the
+  calls, so no key enters the browser.
 
-## Fill the frame
-<img src="docs/images/player-button.png" alt="The ISA FrameX button in the player" width="420">
+For Telegram, make a bot with @BotFather, send it a message, then click **Find my chat** in the settings.
 
-| Do | Result |
-|---|---|
-| Click the FrameX button in the player | Zoom from the centre until the picture covers the player (or the screen in full screen), including black bars baked into the film |
-| Scroll on the button, or `+` / `−` | Zoom 5% per step |
-| `⌥ Option` `⇧ Shift` `B` | Fill on / off |
+## Known limits
+- The search on X usually finds nothing.
+- Times in the notes can be some seconds off, and a source can be off topic. Check important facts.
+- `watch_video` and `read_comments` work only on YouTube.
 
-## The popup
-<img src="docs/images/popup.png" alt="The ISA FrameX popup" width="620">
+## The rest of the extension
+<img src="docs/images/before-after.png" alt="Before and after: black bars removed with one click" width="100%">
 
-Quality lock (Netflix keeps only the top-bitrate streams, YouTube always asks for the top resolution), fill,
-eight aspect ratios, a 100–200% zoom slider and live stats (resolution, bitrate, VMAF, fps, codec, HDR / Dolby
-Vision, buffer, dropped frames, audio). The bar at the top asks Isa; "In player" shows or hides Isa's button.
+- **Fill the frame:** click the FrameX button in the player, scroll on it or press `+` / `−` to zoom, `⌥⇧B` for on and off.
+- **Popup:** quality lock, aspect ratios, zoom and live playback details.
+- **Isa without Agent:** answers questions with one model call, sees the frame, controls the player, listens and speaks.
+- **Compare:** two models answer the same question side by side with time, tokens and cost.
 
-## Isa, the assistant
-Click the sparkle button next to the FrameX button (or `⌥ Option` `⇧ Shift` `I`). In Isa's settings (sliders
-icon) pick a provider and paste your key: **Gemini**, **Claude**, **OpenAI**, or **Ollama** (free, on your
-computer; start it with `OLLAMA_ORIGINS="chrome-extension://*" ollama serve`). Keys stay in this browser.
-
-<img src="docs/images/isa-chat.png" alt="Isa answering in the player" width="380">
-
-- **Ask anything about the video.** She reads the captions, answers as the text streams in, and gives moments you
-  can click to jump to.
-- **She sees the frame.** "Who is on screen?", "What does that sign say?" (protected video is read from the tab).
-- **She controls the player.** "Go to the part about limpets", "2x", "English subtitles", "fill", "pause".
-  Short commands run instantly without a model.
-- **Voice.** Tap the orb to talk: she listens, answers aloud, and listens again. The mic only dictates.
-- **Web search** with sources (Gemini, Claude, OpenAI). **Option-click a subtitle word** to have it explained.
-- **History** of chats by day, with search, delete and Clear all. Each new video starts a fresh chat.
-
-### Compare two models
-The two-column button widens the panel. Pick model A and B, ask once (the frame on screen goes too), and see
-both answers side by side with time to first text, total time, tokens, cost and the JSON check. Dictate with the
-mic, hear an answer aloud, copy it, or click "Use in chat" to make that model Isa's own.
-
-<img src="docs/images/isa-compare.png" alt="Two models answering the same question side by side" width="760">
-
-### Structured replies
-Every reply is JSON that follows a schema (`answer`, `moments`, `actions`, `follow_ups`). It is validated; a reply
-that fails is sent back once with the exact error, never a third time. With **Reply inspector** on (settings),
-each answer has a tag (`JSON ✓ valid`, `valid after 1 retry`, `✗ rejected twice`) that opens the full request
-(system prompt and every earlier message) and the reply, each with Copy. The `{ }` view lists recent replies and
-can break the next one on purpose to show the retry.
-
-## How it works
-| Part | Job |
-|---|---|
-| `extension/fill.js` | Finds the main video, adds the FrameX button, resizes the video around its centre with plain layout (no CSS transforms, which Safari mis-places for protected video), and measures bars inside the picture. |
-| `extension/page.js` | Runs in the page: the quality lock and the site's playback details. |
-| `extension/popup.*` | The toolbar popup. |
-| `extension/isa/panel.js` | Isa's panel (sealed in a shadow root): chat, Compare, History, settings, voice, frame capture. |
-| `extension/isa/worker.js` | Background worker: settings and keys (the page only ever sees the last 4 characters), model calls, the `isa` and `compare` ports. |
-| `extension/isa/brain.js`, `schema.js` | System prompt and video context, schema check and the single retry. |
-| `extension/isa/providers.js`, `stream.js` | Gemini, Claude, OpenAI and Ollama over streaming `fetch`, structured output, token usage. |
-| `extension/isa/page-isa.js`, `captions.js` | Player control and captions for YouTube and Netflix. |
-| `extension/isa/speech.js`, `orb.js` | Listening, Gemini voice (Mac voice as fallback), the WebGL orb. |
-| `tools/baseline.js` | Terminal: runs a fixed 12-task set on two models and prints a results table. |
+All features in detail: [docs/FEATURES.md](docs/FEATURES.md).
 
 ## Tests
-`bash tests/run.sh` (unit). Browser tests with the real extension in Chromium against a stand-in model server:
-`node tests/browser/isa.js`, `compare.js`, `popup.js`, `fullscreen.js`, `bars.js`, and
-`python3 tests/browser/run.py`, `hover.py`. Developer notes: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+`bash tests/run.sh` runs the unit tests. Browser tests and developer notes: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Notes on the course assignments: [ASSIGNMENT.md](ASSIGNMENT.md).
 
-## Note
-Not affiliated with Netflix, YouTube or Google. Changing how a site's player behaves may be against its terms of
-use. Previously named Netflix Max, then ISA Fill.
+Not affiliated with Netflix, YouTube, Google or NASA. Changing how a site's player behaves may be against its terms of use.

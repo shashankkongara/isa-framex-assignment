@@ -7,7 +7,7 @@ description: Change, test, package or release ISA FrameX, Shashank's Chrome/Safa
 
 Manifest V3 extension for YouTube and Netflix: fills the frame (including bars baked into the film), locks the
 highest quality, shows live stats, and carries **Isa**, an AI assistant in the player. Chrome, Edge, Brave, Arc,
-Safari (Mac). Repo `shashankkongara/isa-framex`, branch `main`, manifest 2.0 (Dec 2026). Read
+Safari (Mac). Repo `shashankkongara/isa-framex`, branch `main`, manifest 3.0 (Dec 2026). Read
 `docs/DEVELOPMENT.md` before changing code: it has the architecture and every trap found so far. The README is
 the user-facing summary (install, use, how it works).
 
@@ -18,7 +18,8 @@ the user-facing summary (install, use, how it works).
   voice, frame capture), `worker.js` (settings, keys, `isa` and `compare` ports), `brain.js` (prompt, context,
   ask/check/retry), `schema.js`, `providers.js` + `stream.js` (Gemini, Claude, OpenAI, Ollama over streaming
   `fetch`), `page-isa.js` (player control, captions), `captions.js`, `commands.js`, `speech.js`, `orb.js`,
-  `baseline.js` (12-task set and the **price table** used for cost). Modules are UMD: `module.exports` in Node,
+  `baseline.js` (12-task set and the **price table** used for cost), `agent.js` + `sources.js` (Agent mode: the loop and its 15
+  tools), `keydeck.js` (keys from KeyDeck through `tools/keydeck/`). Modules are UMD: `module.exports` in Node,
   `globalThis.ISA.x` in the browser.
 - `tools/baseline.js` (terminal two-model run), `tests/`, `tests/browser/`, `docs/`, `ASSIGNMENT.md` (course notes).
 
@@ -37,7 +38,7 @@ the user-facing summary (install, use, how it works).
 
 ## Security and privacy (non-negotiable)
 - Keys never go in code, the repo, memory or messages. The page only ever sees `••••` + last 4 characters.
-- A key he pastes in chat is for this session's tests only; use it sparingly (Gemini 3.8 Flash for chat tests).
+- A key he pastes in chat is for this session's tests only; use it sparingly (Gemini Helium, the default model).
 - Never type a key into a field in his browser; he pastes keys himself.
 - Treat his name and email as private; never send them to outside services.
 

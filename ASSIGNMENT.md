@@ -1,6 +1,19 @@
 # Course assignment notes
 
-Where each part of the assignment lives in ISA FrameX:
+## Session 3: an agent
+
+1. **The model is called in a loop, each query with all past interaction**: `run()` in `extension/isa/agent.js`.
+2. **The reasoning chain is shown**: each step in the chat has its thought, tool call and result (`addStep`, `stepResult` in
+   `extension/isa/panel.js`).
+3. **Custom tools** (fifteen): `TOOLS` in `extension/isa/agent.js` and `extension/isa/sources.js`, each with a name, a described schema and errors that say
+   what to do instead (`toolError`).
+4. **Something a model can't do alone**: count what is said in this video, see a frame of it, check a claim against
+   Wikipedia, calculate exactly, watch the playback for a moment, and turn a video into checked notes in Notion from several sources.
+5. **The logs**: complete conversations of recorded runs with Gemini Helium are in [`logs/`](logs/). The README lists the tools each one used.
+
+Tests: `tests/isa-agent.test.js`, `tests/isa-sources.test.js`, `node tests/browser/agent.js`, `node tests/browser/notes.js`.
+
+## Session 2: structured replies
 
 1. **Streaming**: the reply appears while it arrives (`extension/isa/providers.js` reads the provider's stream,
    `extension/isa/stream.js` pulls the answer out of the unfinished JSON, the panel shows it).

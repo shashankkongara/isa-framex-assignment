@@ -108,6 +108,21 @@
   }
   // Notes have to come from every source there is. A short text, or a person who said to leave the others out, does not.
   var NARROW = /\b(captions?|transcript) only\b|\bonly (use |from |with )?(the )?(captions?|transcript)\b|\bno other sources?\b|\bwithout (searching|other sources?)\b|\bdon'?t search\b/i;
+  // Some models lose the line breaks inside the notes ("\n" arrives as a space), and Notion then shows one endless
+  // heading. They are put back where the Markdown says a line starts. Good Markdown and code blocks stay as they are.
+  function tidyMarkdown(md) {
+    md = String(md).replace(/\r\n?/g, '\n').trim();
+    if (md.indexOf('\n') === -1 && /\\n/.test(md)) md = md.replace(/\\n/g, '\n');
+    var glued = md.split(/(```[\s\S]*?```)/).some(function (p, i) {
+      return i % 2 === 0 && (/\S[ \t]+#{1,4} \S/.test(p) || p.split('\n').some(function (l) { return (l.match(/\s[-*] \*\*/g) || []).length > 1; }));
+    });
+    if (!glued) return md;
+    return md.split(/(```[\s\S]*?```)/).map(function (p, i) {
+      if (i % 2) return '\n\n' + p + '\n\n';
+      return p.replace(/[ \t]+(?=#{1,4} \S)/g, '\n\n').replace(/[ \t]{2,}/g, '\n\n')
+        .replace(/[ \t]+(?=[-*] (?:\*\*|\[))/g, '\n').replace(/([.!?:)*])[ \t]+(?=\d{1,2}\. (?:\*\*|\[|[A-Z]))/g, '$1\n');
+    }).join('').replace(/\n{3,}/g, '\n\n').trim();
+  }
   function mustTry(env, markdown) { return markdown.length < 400 || NARROW.test(env.question) || env.run.callsLeft < 3 ? [] : untried(env); }
 
   // ---------- Notion ----------
@@ -246,13 +261,15 @@
     { name: 'save_to_notion',
       description: 'Save finished notes to the person\'s Notion, as a new page or at the end of a page. Only after ask_person has told you where. A list of the sources used is added at the end by itself, so do not write one.',
       args: { place: str('A place id from find_in_notion, such as "n2", or "private" for a new private page at the top of their Notion.'), how: choice(['new_page', 'add_to_page'], 'Make a new page inside the place, or add to the end of that page.'),
-        title: str('Title of the new page, or the heading of the added part.'), markdown: str('The notes in Markdown, without the title: headings, lists, tables, code blocks.') },
+        title: str('Title of the new page, or the heading of the added part.'), markdown: str('The notes in Markdown, without the title. Start with one or two sentences on what the video is about. Then ## headings, each on its own line with an empty line around it, and short bullet points, one per line, each starting with a bold label. Use \\n for every line break. A table only for numbers or comparisons. Never name your tools in the notes.') },
       run: async function (a, env) {
+        a.markdown = tidyMarkdown(a.markdown);
         var priv = a.place === 'private', at = priv ? { title: 'private page', kind: 'page' } : Object.prototype.hasOwnProperty.call(env.run.places, a.place) ? env.run.places[a.place] : null;
         if (!env.notion) await notion(env);
         if (!at) throw toolError('There is no place "' + a.place + '". Look for it with find_in_notion, or use "private".');
         if (a.how === 'add_to_page' && (priv || at.kind !== 'page')) throw toolError('Notes can only be added to a page. Use how "new_page" here.');
         if (!a.title.trim() || a.markdown.trim().length < 40) throw toolError('The notes are empty or too short. Write the title and the notes in full.');
+        if (a.markdown.length > 600 && a.markdown.indexOf('\n') === -1) throw toolError('Not saved. The notes have no line breaks, so they would show as one block. Send them again with \\n after every heading, paragraph and list item.');
         if (!env.run.answers.length) throw toolError('The person has not said where to save. Ask with ask_person first, offering places from find_in_notion and a new private page.');
         var left = mustTry(env, a.markdown);
         if (left.length) throw toolError('Not saved. Notes need every source, and these have not been tried: ' + left.map(function (p) { return p[1]; }).join('; ') + '. Try each one, one per step, improve the notes with what they give, then save. One that finds nothing still counts as tried.');
@@ -264,7 +281,7 @@
           if (!ok || !/^(save|yes|ok|sure)\b/i.test(String(ok.answer || ''))) throw toolError('The person did not confirm this place' + (ok && ok.answer ? '. They said: "' + String(ok.answer).slice(0, 200) + '"' : '') + '. Ask where to save, or finish without saving.');
           env.run.answers.push(at.title);
         }
-        var body = a.markdown.trim() + '\n\n---\n\n' + sourceList(env.run), title = a.title.trim().slice(0, 200), j;
+        var body = a.markdown + '\n\n---\n\n' + sourceList(env.run), title = a.title.trim().slice(0, 200), j;
         if (a.how === 'add_to_page') {
           await notion(env, 'PATCH', '/pages/' + at.id + '/markdown', { markdown_version: 'v2', type: 'insert_content', insert_content: { content: '\n# ' + title + '\n\n' + body, position: { type: 'end' } } });
           j = { url: 'https://www.notion.so/' + at.id.replace(/-/g, '') };
@@ -319,7 +336,7 @@
     '- Anything else: the points a person would want a month later.'
   ].join('\n');
 
-  var api = { TOOLS: TOOLS, NOTES: NOTES, fits: fits, newRun: newRun, plan: plan, untried: untried, publicUrl: publicUrl, addPage: addPage, linksIn: linksIn, pageText: pageText, sourceList: sourceList, used: used, missed: missed, videoUrl: videoUrl };
+  var api = { TOOLS: TOOLS, NOTES: NOTES, fits: fits, newRun: newRun, plan: plan, untried: untried, publicUrl: publicUrl, addPage: addPage, linksIn: linksIn, pageText: pageText, sourceList: sourceList, tidyMarkdown: tidyMarkdown, used: used, missed: missed, videoUrl: videoUrl };
   if (typeof module !== 'undefined') module.exports = api;
   else { root.ISA = root.ISA || {}; root.ISA.sources = api; }
 })(typeof globalThis !== 'undefined' ? globalThis : this);

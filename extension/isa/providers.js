@@ -321,12 +321,16 @@
       'Only what is in the video, nothing you know from elsewhere. At most 1500 words. Give no times.' + (o.focus ? '\nPay special attention to: ' + String(o.focus).slice(0, 300) : '');
     var gen = {};
     if (/gemini-([3-9]|\d\d|helium)/.test(model)) gen.thinkingConfig = { thinkingLevel: 'low' };
-    var res = await f(base + '/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
-      { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': o.key }, signal: o.signal,
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ fileData: { fileUri: o.url }, videoMetadata: { startOffset: o.from + 's', endOffset: o.to + 's', fps: 0.2 } }, { text: prompt }] }], generationConfig: gen }) });
-    if (!res.ok) throw explain('gemini', res.status, await res.text());
-    var j = await res.json(), text = '';
-    ((j.candidates || [])[0] && (j.candidates[0].content || {}).parts || []).forEach(function (p) { if (!p.thought && typeof p.text === 'string') text += p.text; });
+    // Gemini gives nothing (RECITATION) when its account would follow the narration word for word: asked once more, in its own words.
+    var own = '\nImportant: put everything SAID in your own words. Do not copy whole sentences from the video.', text = '', j, res;
+    for (var again = 0; again < 2 && !text.trim(); again++) {
+      res = await f(base + '/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
+        { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': o.key }, signal: o.signal,
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ fileData: { fileUri: o.url }, videoMetadata: { startOffset: o.from + 's', endOffset: o.to + 's', fps: 0.2 } }, { text: again ? prompt + own : prompt }] }], generationConfig: gen }) });
+      if (!res.ok) throw explain('gemini', res.status, await res.text());
+      j = await res.json(); text = '';
+      ((j.candidates || [])[0] && (j.candidates[0].content || {}).parts || []).forEach(function (p) { if (!p.thought && typeof p.text === 'string') text += p.text; });
+    }
     return text.trim();
   }
 

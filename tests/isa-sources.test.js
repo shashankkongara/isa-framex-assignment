@@ -84,5 +84,9 @@ const ALL = [step('read_captions', { from_seconds: 0, to_seconds: 600 }), step('
   let r = await agent.run({ question: 'q', context, wait: async (s) => { waits.push(s); }, call: async (m, d, x, now) => { n++; if (n < 3) throw err(429, 'rate'); if (n === 3) throw err(400, 'Schema is too complex'); assert.strictEqual(now.schema.properties.action.anyOf, undefined); return { text: n === 4 ? JSON.stringify({ thought: 'x', action: { tool: 'calculate', arguments: '{"expression":"2+2"}' } }) : JSON.stringify({ thought: 'x', action: { tool: 'final_answer', arguments: JSON.stringify({ answer: '4', moments: [], follow_ups: [] }) } }) }; } });
   assert(r.ok && r.steps[0].result.result === 4); assert.deepStrictEqual(waits, [10, 30]);
   await assert.rejects(agent.run({ question: 'q', context, wait: async () => {}, call: async () => { throw err(401, 'key'); } })); console.log('provider: busy is waited for, a schema refusal falls back, a bad key ends it');
+  const S2 = globalThis.ISA && ISA.sources || require('../extension/isa/sources.js');
+  const flat = "## Overview  NASA's rover looks for life.  - **Launch:** July 30, 2020. - **Landing:** February 18, 2021.  ## Key Points  - **Why Mars ([0:02](https://a.b/c&t=2s))** \u2014 A lake. - **Delta:** Kept well.";
+  assert.strictEqual(S2.tidyMarkdown(flat), "## Overview\n\nNASA's rover looks for life.\n\n- **Launch:** July 30, 2020.\n- **Landing:** February 18, 2021.\n\n## Key Points\n\n- **Why Mars ([0:02](https://a.b/c&t=2s))** \u2014 A lake.\n- **Delta:** Kept well.");
+  const good = '## A\n\nText.\n\n- **B:** c\n- **D:** e\n\n```\n# a comment\nx  =  1 - 2\n```'; assert.strictEqual(S2.tidyMarkdown(good), good); console.log('notes: lost line breaks are put back, good Markdown stays as it is');
   console.log('PASS');
 })().catch((e) => { console.error(e); process.exit(1); });

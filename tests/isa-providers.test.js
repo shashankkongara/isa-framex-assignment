@@ -62,6 +62,11 @@ const { start } = require('./isa-stub.js');
   const o = { provider: 'gemini', model: 'gemini-old', key: 'k', system: 'S', schema: REPLY_SCHEMA, search: true, fetch: fake, messages: [{ role: 'user', content: 'QUESTION\nCatch me up' }] };
   let r = await P.chat(o); assert(r.text && r.searched === false && n === 2);
   r = await P.chat(o); assert(n === 3); console.log('search refused with JSON: retried without it, then not tried again');
+  // A provider that goes silent, before or in the middle of its answer: given up, marked 504 so the agent asks again.
+  for (const [name, silent] of [['before', () => new Promise(() => {})], ['in the middle of', async () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('data: {}\n\n')); } }), { status: 200 })]]) {
+    const t0 = Date.now(); await assert.rejects(P.chat(Object.assign({}, o, { fetch: silent, quiet: 150 })), (e) => e.status === 504 && /Gemini stopped answering/.test(e.message)); assert(Date.now() - t0 < 2000, name);
+  }
+  console.log('silent before or in the middle of an answer: given up after the time limit');
   assert.deepStrictEqual(await P.listModels({ provider: 'ollama', base: stub.url }), ['llama-test:latest']);
   assert.deepStrictEqual(await P.listModels({ provider: 'gemini', key: 'k', base: stub.url }), ['gemini-3.8-flash', 'gemini-test-stub']);
   assert.strictEqual(P.displayName('gemini-3.8-flash'), 'Gemini 3.8 Flash'); assert.strictEqual(P.displayName('claude-opus-5-5'), 'Claude Opus 5.5'); assert.strictEqual(P.displayName('gpt-6.2-sol'), 'GPT-6.2 Sol');

@@ -51,18 +51,26 @@
   }
 
   // POSTs `body` and feeds the response text to `reader` (an object with push/end) as it arrives.
-  async function postStream(provider, url, headers, body, reader, signal, fetchFn) {
-    var res;
-    try {
-      res = await (fetchFn || fetch)(url, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, headers), body: JSON.stringify(body), signal: signal });
-    } catch (e) {
-      if (e && (e.name === 'AbortError' || e.isa)) throw e;
-      throw fail(provider === 'ollama' ? 'Ollama is not running on this computer.' : 'Could not reach ' + PROVIDERS[provider].name + '. Check the connection.', 0);
+  // `quiet` (ms): when nothing arrives for that long the call is given up, so a silent connection can't hold a run forever.
+  async function postStream(provider, url, headers, body, reader, signal, fetchFn, quiet) {
+    var res, ctl = quiet ? new AbortController() : null, timer = 0, stop = function () { ctl.abort(); };
+    if (ctl && signal) { if (signal.aborted) stop(); else signal.addEventListener('abort', stop); }
+    function inTime(work) {
+      if (!ctl) return work;
+      return Promise.race([work, new Promise(function (_, no) { clearTimeout(timer); timer = setTimeout(function () { no(fail(PROVIDERS[provider].name + ' stopped answering. Try again.', 504)); ctl.abort(); }, quiet); })]);
     }
-    if (!res.ok) { var t = ''; try { t = await res.text(); } catch (e) { /* no body */ } throw explain(provider, res.status, t); }
-    var rd = res.body.getReader(), dec = new TextDecoder();
-    for (;;) { var r = await rd.read(); if (r.done) break; reader.push(dec.decode(r.value, { stream: true })); }
-    reader.end();
+    try {
+      try {
+        res = await inTime((fetchFn || fetch)(url, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, headers), body: JSON.stringify(body), signal: ctl ? ctl.signal : signal }));
+      } catch (e) {
+        if (e && (e.name === 'AbortError' || e.isa)) throw e;
+        throw fail(provider === 'ollama' ? 'Ollama is not running on this computer.' : 'Could not reach ' + PROVIDERS[provider].name + '. Check the connection.', 0);
+      }
+      if (!res.ok) { var t = ''; try { t = await res.text(); } catch (e) { /* no body */ } throw explain(provider, res.status, t); }
+      var rd = res.body.getReader(), dec = new TextDecoder();
+      for (;;) { var r = await inTime(rd.read()); if (r.done) break; reader.push(dec.decode(r.value, { stream: true })); }
+      reader.end();
+    } finally { clearTimeout(timer); if (ctl && signal) signal.removeEventListener('abort', stop); }
   }
 
   // Models that refused Google Search together with JSON output (this run of the worker).
@@ -111,7 +119,7 @@
           });
         });
       });
-      await postStream('gemini', url, { 'x-goog-api-key': o.key }, geminiBody(o, search), reader, o.signal, o.fetch);
+      await postStream('gemini', url, { 'x-goog-api-key': o.key }, geminiBody(o, search), reader, o.signal, o.fetch, o.quiet);
       if (errored) throw fail(errored, 0);
       if (blocked && !text) throw fail('Gemini blocked the question (' + blocked + ').', 0);
       return { text: text, sources: sources, searched: search, usage: usage };
@@ -139,7 +147,7 @@
       if (typeof t === 'string' && t) { text += t; onDelta(t); }
     });
     var messages = [{ role: 'system', content: o.system }].concat(o.messages.map(function (m) { var x = { role: m.role, content: m.content }; if (m.image) x.images = [m.image.data]; return x; }));
-    await postStream('ollama', o.base + '/api/chat', {}, { model: o.model, messages: messages, stream: true, format: o.schema, options: { temperature: 0.2 } }, reader, o.signal, o.fetch);
+    await postStream('ollama', o.base + '/api/chat', {}, { model: o.model, messages: messages, stream: true, format: o.schema, options: { temperature: 0.2 } }, reader, o.signal, o.fetch, o.quiet);
     if (errored) throw fail('Ollama: ' + errored.slice(0, 200), 0);
     return { text: text, sources: [], searched: false, usage: usage };
   }
@@ -173,7 +181,7 @@
         output_config: o.schema ? { effort: 'low', format: { type: 'json_schema', schema: o.schema } } : { effort: 'low' } };
       if (search) body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }];
       return postStream('anthropic', o.base + '/v1/messages',
-        { 'x-api-key': o.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body, reader, o.signal, o.fetch).then(function () {
+        { 'x-api-key': o.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body, reader, o.signal, o.fetch, o.quiet).then(function () {
         if (errored) throw fail(errored, 0);
         if (stop === 'refusal') throw fail('Claude declined to answer that.', 0);
         return { text: text, sources: sources, searched: search, usage: usage.input || usage.output ? usage : null };
@@ -204,7 +212,7 @@
       if (o.schema) body.text = { format: { type: 'json_schema', name: 'isa_reply', strict: true, schema: o.schema } };
       if (/^(o\d|gpt-([5-9]|\d\d))/i.test(o.model)) body.reasoning = { effort: 'low' };
       if (search) body.tools = [{ type: 'web_search' }];
-      return postStream('openai', o.base + '/v1/responses', { authorization: 'Bearer ' + o.key }, body, reader, o.signal, o.fetch).then(function () {
+      return postStream('openai', o.base + '/v1/responses', { authorization: 'Bearer ' + o.key }, body, reader, o.signal, o.fetch, o.quiet).then(function () {
         if (errored) throw fail(errored, 0);
         return { text: text, sources: sources, searched: search, usage: usage };
       });
@@ -279,7 +287,7 @@
     });
     var body = { contents: [{ parts: [{ text: String(o.text).slice(0, 1800) }] }],
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: o.voice || 'Aoede' } } } } };
-    await postStream('gemini', base + '/v1beta/models/' + encodeURIComponent(o.model || TTS_MODEL) + ':streamGenerateContent?alt=sse', { 'x-goog-api-key': o.key }, body, reader, o.signal, o.fetch);
+    await postStream('gemini', base + '/v1beta/models/' + encodeURIComponent(o.model || TTS_MODEL) + ':streamGenerateContent?alt=sse', { 'x-goog-api-key': o.key }, body, reader, o.signal, o.fetch, o.quiet);
     if (!got) throw fail(errored || 'No voice came back.', 0);
     return got;
   }

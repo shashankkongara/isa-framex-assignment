@@ -280,7 +280,9 @@
           raw = '';
           if (e && e.status === 400 && schemaNow.properties.action.anyOf && /schema|grammar|complex|too many/i.test(e.message)) { schemaNow = looseSchema(tools); continue; }
           if (!(e && (e.status === 429 || e.status >= 500)) || tries >= WAITS.length) throw e;
-          emit('wait', { seconds: WAITS[tries] }); await (o.wait || pause)(WAITS[tries++], o.signal);
+          // A call that went silent has waited long enough already.
+          var rest = e.status === 504 ? 1 : WAITS[tries]; tries++;
+          emit('wait', { seconds: rest }); await (o.wait || pause)(rest, o.signal);
         }
       }
       raw = res.text != null ? res.text : raw;

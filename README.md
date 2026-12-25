@@ -12,10 +12,10 @@ that works on the video you are watching. Made by Shashank Kongara. Session 3 as
 ## What the agent does
 Turn on **Agent** in Isa's panel and give it a task, for example:
 
-> Make notes from this video, save them to my Notion, then tell me on Telegram when it's done.
+> Make well formatted notes from this video and save them to my Notion
 
 Isa reads the captions, watches the video, checks comments, web pages, Reddit and Wikipedia, asks where to save, writes the
-notes, saves them and sends the message. One model call can't do this: it can't open pages, count reliably, ask you or save.
+notes, saves them and gives you a button to open the page. One model call can't do this: it can't open pages, count reliably, ask you or save.
 
 ## The loop
 1. Isa sends your request to the model.
@@ -29,14 +29,16 @@ conversation. When a tool fails, the error says what to do instead. Some rules a
 full notes are not saved before you were asked where, or before every available source was tried.
 
 ## Recorded examples
-Real runs with Gemini Helium on
-[NASA Simulation's Plunge Into a Black Hole: Explained](https://www.youtube.com/watch?v=chhcwk4-esM). Names of private Notion
+Both runs are in the demo video, recorded live with Gemini Helium on
+[Mission Overview: NASA's Perseverance Mars Rover](https://www.youtube.com/watch?v=5qqsMjy8Rx0). Names of private Notion
 pages are removed from the logs, and long article texts are shortened. Each log says what was changed.
 
 | Example | Tools the agent used | Model calls | Log |
 |---|---|---|---|
-| "How many times is the word camera said in this video, and how many times a minute is that?" | `search_captions` → `calculate` | 3 | [count-1](logs/count-1.md), and two repeats: [count-2](logs/count-2-in-video.md) (in the demo video), [count-3](logs/count-3-inspector.md) |
-| "Make notes from this video, save them to my Notion, then tell me on Telegram when it's done." | `video_details` → `find_in_notion` → `ask_person` → `read_captions` → `watch_video` → `read_comments` → `read_page` → `search_web` (web) → `search_web` (Reddit) → `search_web` (X) → `look_up_wikipedia` → `save_to_notion` → `send_to_telegram` | 14 | [notes-notion-telegram](logs/notes-notion-telegram.md) |
+| "Make well formatted notes from this video and save them to my Notion" | `video_details` → `find_in_notion` → `ask_person` → `read_captions` → `watch_video` → `read_comments` → `search_web` → `search_web` → `search_web` → `look_up_wikipedia` → `save_to_notion` → `read_page` → `save_to_notion` | 14 | [notes-to-notion](logs/notes-to-notion.md) |
+| "How many times is the word Perseverance said in this video, and how many times a minute is that?" | `search_captions` → `calculate` | 3 | [count-perseverance](logs/count-perseverance.md) |
+
+In the notes run, the first `save_to_notion` is refused by the code because one source had not been read yet. The agent reads it and saves again.
 
 ## The 15 tools
 | Tool | What it does |
@@ -54,7 +56,7 @@ pages are removed from the logs, and long article texts are shortened. Each log 
 | `remind_at` | Shows you a note when the video reaches a moment |
 | `ask_person` | Asks you a question and waits |
 | `find_in_notion` | Finds places in your Notion for the notes |
-| `save_to_notion` | Saves the notes, with a list of the sources really used |
+| `save_to_notion` | Saves the notes, with a list of the sources really used, and ends with an **Open in Notion** button |
 | `send_to_telegram` | Sends a message to your own Telegram chat |
 
 Code: the loop is in [`extension/isa/agent.js`](extension/isa/agent.js), the tools are there and in

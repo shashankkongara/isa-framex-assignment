@@ -127,7 +127,7 @@ const CAPTIONS = JSON.stringify({ events: [
     const st = await sw.evaluate(() => new Promise((r) => chrome.storage.local.get('isaCompare', (o) => r(o.isaCompare))));
     assert.strictEqual(st.picks[1].model, 'gemini-test-stub');
     await pg.locator('#isa-ask-host .ccell.bot.sb .cuse').click();
-    await pg.waitForFunction(() => new Promise((r) => chrome.runtime ? r(true) : r(true)));
+    await pg.waitForFunction(S('.ccell.bot.sb .cuse') + '.textContent==="In use"');
     const s2 = await sw.evaluate(() => new Promise((r) => chrome.storage.local.get('isaSettings', (o) => r(o.isaSettings))));
     assert.strictEqual(s2.models.gemini, 'gemini-3.5-flash-lite');
     await sw.evaluate(() => new Promise((r) => chrome.storage.local.get('isaSettings', (o) => { o.isaSettings.models.gemini = 'gemini-3.8-flash'; chrome.storage.local.set(o, r); })));

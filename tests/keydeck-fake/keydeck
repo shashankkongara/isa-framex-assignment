@@ -1,0 +1,14 @@
+#!/usr/bin/env node
+// Stands in for KeyDeck's command in the tests. FAKE_DIR/answer holds "yes" or an exit code; FAKE_DIR/asked lists each prompt.
+const fs = require('fs'), path = require('path'), { spawn } = require('child_process'), dir = process.env.FAKE_DIR;
+const KEYS = { GEMINI_API_KEY: 'secret-gemini-1234', NOTION_API_KEY: 'secret-notion-1234', TELEGRAM_API_ID: '12345678', TELEGRAM_API_HASH: 'secret-hash' };
+const a = process.argv.slice(2);
+if (a[0] === 'list') { console.log(Object.keys(KEYS).join('\n')); process.exit(0); }
+const names = a[2].split(','), answer = fs.readFileSync(path.join(dir, 'answer'), 'utf8').trim();
+fs.appendFileSync(path.join(dir, 'asked'), a[2] + '\n');
+setTimeout(() => {
+  if (answer !== 'yes') process.exit(+answer);
+  const env = Object.assign({}, process.env); names.forEach((n) => { env[n] = KEYS[n]; });
+  const p = spawn(a[4], a.slice(5), { env, stdio: 'inherit' });
+  process.on('SIGTERM', () => p.kill('SIGTERM')); p.on('exit', (c) => process.exit(c || 0));
+}, 150);

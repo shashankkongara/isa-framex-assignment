@@ -23,7 +23,7 @@ const { start } = require('../isa-stub.js');
   await sw.evaluate((u) => new Promise((r) => chrome.storage.local.set({ isaSettings: { provider: 'gemini', keys: { gemini: 'k' }, bases: { gemini: u } } }, r)), stub.url);
   await pp.close(); pp = await openPopup();
   const h = await pp.evaluate(() => [document.body.scrollWidth, document.body.scrollHeight, ...[...document.querySelectorAll('.col')].map((c) => Math.round(c.getBoundingClientRect().bottom))]);
-  assert(h[0] === 620 && h[2] === h[3], 'still 620 wide with two columns ending together: ' + h); assert.strictEqual(await pp.locator('#isaModel').textContent(), 'Gemini 3.8 Flash');
+  assert(h[0] === 620 && h[2] === h[3], 'still 620 wide with two columns ending together: ' + h); assert.strictEqual(await pp.locator('#isaModel').textContent(), 'Gemini Helium');
   await pp.locator('#isaQ').fill('Catch me up'); if (process.env.SHOTS) await pp.screenshot({ path: path.join(process.env.SHOTS, 'popup.png'), clip: { x: 0, y: 0, width: 620, height: h[1] } });
   await pp.keyboard.press('Enter'); await pp.waitForTimeout(1500);
   assert.strictEqual(await pp.evaluate('window.__closed'), true, 'the popup gets out of the way');

@@ -42,6 +42,48 @@ function replyFor(question, rejectedBefore, picture, anyPicture, lite) {
   if (/get it wrong/.test(q) && !rejectedBefore) return 'Sure! ' + JSON.stringify(base);
   return JSON.stringify(base);
 }
+// The agent: a scripted worker that takes its next step from the tool results it has been sent so far, so it
+// also shows that every call carries the whole conversation.
+function agentReply(msgs) {
+  const at = msgs.map((m) => /REQUEST\n/.test(m.text)).lastIndexOf(true), q = msgs[at].text.split('REQUEST\n').pop().toLowerCase();
+  const got = msgs.slice(at + 1).filter((m) => /^TOOL RESULT /.test(m.text)), n = got.length;
+  const data = (i) => JSON.parse(got[i].text.split('\n')[1]);
+  const step = (thought, tool, args) => JSON.stringify({ thought, action: { tool, arguments: args } });
+  const end = (answer, moments) => step('I have what I need.', 'final_answer', { answer: '[Test server] ' + answer, moments: moments || [], follow_ups: [] });
+  if (/make notes/.test(q)) {
+    // The whole way: identify, ask where, collect from every source, try to save too early once, save, send.
+    const names = got.map((g) => g.text.split('\n')[0].replace('TOOL RESULT ', '')), has = (t) => names.includes(t), res = (t) => data(names.lastIndexOf(t));
+    const NOTES = '## Main idea\n\nRock traps the falling tide and makes a pool.\n\n## Steps\n\n1. Walk out at low tide.\n2. Look, and leave the limpets where they are.\n\n## To check\n\n- How far a limpet travels.';
+    const save = { place: 'n1', how: 'new_page', title: 'Between the Tides', markdown: NOTES };
+    if (!has('video_details')) return step('Find out what is playing and which sources it could have.', 'video_details', {});
+    if (!has('find_in_notion')) return step('Look for places in Notion to offer.', 'find_in_notion', { query: '' });
+    if (!has('ask_person')) return step('Ask where the notes should go before starting the long part.', 'ask_person', { question: 'Where should I save the notes?', options: res('find_in_notion').places.map((p) => p.title).concat('New private page') });
+    if (!has('read_captions')) return step('Read everything that is said.', 'read_captions', { from_seconds: 0, to_seconds: 1450 });
+    if (!has('save_to_notion')) return step('Save what I have.', 'save_to_notion', Object.assign({}, save, { markdown: NOTES + '\n\n' + 'Limpets graze at high tide and come home before the water leaves. '.repeat(6) }));
+    if (!has('watch_video')) return step('Check the captions against the video itself.', 'watch_video', { from_seconds: 0, to_seconds: 1450, focus: 'names of animals' });
+    if (!has('read_comments')) return step('See what viewers corrected.', 'read_comments', {});
+    const places = msgs.slice(at + 1).filter((m) => /"search_web"/.test(m.text)).map((m) => JSON.parse(m.text).action.arguments.place);
+    for (const p of ['web', 'reddit', 'x']) if (!places.includes(p)) return step('Look on ' + p + '.', 'search_web', { query: 'Between the Tides limpets', place: p });
+    if (!has('read_page')) return step('Read the best page in full.', 'read_page', { page: 'p2', part: 1 });
+    if (!has('look_up_wikipedia')) return step('Check the homing claim.', 'look_up_wikipedia', { topic: 'Limpet' });
+    if (names.filter((t) => t === 'save_to_notion').length < 2) return step('Every source is in. Save the finished notes.', 'save_to_notion', Object.assign({}, save, { markdown: NOTES + '\n\n- A viewer says the scar is called a home scar.' }));
+    if (/telegram/.test(q) && !has('send_to_telegram')) return step('Tell their phone.', 'send_to_telegram', { text: 'Your notes on Between the Tides are in Notion.' });
+    return end(res('save_to_notion').saved ? 'Your notes are in Notion, in ' + res('save_to_notion').where + '.' : 'Not saved.');
+  }
+  if (/look and remind/.test(q)) {
+    if (n === 0) return step('First find where the anemone comes up.', 'search_captions', { query: 'anemone' });
+    if (n === 1) return step('See what is on screen there.', 'look_at_frame', { seconds: data(0).matches[0].seconds });
+    if (n === 2) return step('Set the reminder just before it.', 'remind_at', { seconds: data(0).matches[0].seconds - 10, note: 'The anemone is coming up' });
+    return end(got[1].picture ? 'I saw the picture and set a reminder.' : 'No picture came.', [{ seconds: 900, label: 'The anemone' }]);
+  }
+  if (/loop forever/.test(q)) return step('Again.', 'search_captions', { query: 'limpet' });
+  if (/get it wrong/.test(q) && !msgs.some((m) => /Your reply was rejected/.test(m.text))) return step('Guessing.', 'web_browse', { url: 'x' });
+  if (n === 0) return step('First find what the video says about limpets.', 'search_captions', { query: 'limpet' });
+  if (n === 1) return step('Read around the second mention to get the exact claim.', 'read_captions', { from_seconds: 700, to_seconds: 900 });
+  if (n === 2) return step('Check the homing claim outside the video.', 'look_up_wikipedia', { topic: 'Limpet homing' });
+  if (n === 3) return step('Work out how often limpets are mentioned.', 'calculate', { expression: data(0).times_said + ' / (1450 / 60)' });
+  return end('The claim holds up: limpets do return home. They are mentioned ' + data(0).times_said + ' times, ' + data(3).result.toFixed(2) + ' a minute.', [{ seconds: 752, label: 'The claim' }]);
+}
 function chunks(s, n) { const out = []; for (let i = 0; i < s.length; i += n) out.push(s.slice(i, i + n)); return out; }
 
 function start(port) {
@@ -63,6 +105,10 @@ function start(port) {
         res.writeHead(200, Object.assign({ 'content-type': 'application/json' }, cors));
         return res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'What did Dr. Okonkwo-Reyes just say?' }] } }] }));
       }
+      if (/:generateContent$/.test(req.url) && /"fileData"/.test(body)) {
+        res.writeHead(200, Object.assign({ 'content-type': 'application/json' }, cors));
+        return res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'SAID: Tide pools form where rock traps the falling tide.\nON SCREEN: Patella vulgata' }] } }] }));
+      }
       if (/:generateContent$/.test(req.url)) {
         // The voice model: half a second of a soft tone as 16-bit PCM.
         const pcm = Buffer.alloc(24000); for (let i = 0; i < 12000; i++) pcm.writeInt16LE(Math.round(9000 * Math.sin(i / 8)), i * 2);
@@ -81,6 +127,7 @@ function start(port) {
       const all = msgs.map((m) => m.text).join('\n'), last = msgs.filter((m) => /QUESTION\n/.test(m.text)).pop() || { text: '' };
       const lite = /lite/.test(req.url + ' ' + (j.model || ''));
       let text = replyFor(last.audio ? 'Catch me up' : last.text.split('QUESTION\n').pop(), /Your reply was rejected/.test(all), last.picture, msgs.some((m) => m.picture), lite);
+      if (msgs.some((m) => /REQUEST\n/.test(m.text))) text = agentReply(msgs);
       // Token counts as the real services report them: about four characters a token.
       const tin = Math.ceil(JSON.stringify(j).length / 4), tout = Math.ceil(text.length / 4);
       // A spoken question: the reply also says what was heard (a name the browser would get wrong).
@@ -92,7 +139,8 @@ function start(port) {
         for (const [a, b] of [[0, 11999], [11999, 24001], [24001, 36000]]) { res.write('data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcm.slice(a, b).toString('base64') } }] } }] }) + '\r\n\r\n'); await new Promise((r) => setTimeout(r, 40)); }
         return res.end();
       }
-      const parts = chunks(text, 9);
+      if (msgs.some((m) => /^Search for: /.test(m.text))) text = JSON.stringify({ findings: '- Limpets return to a home scar (example.org)' });
+      const parts = chunks(text, text.length > 1500 ? 200 : 9);
       const write = (s) => new Promise((r) => { res.write(s); setTimeout(r, 12); });
       if (/streamGenerateContent/.test(req.url)) {
         res.writeHead(200, Object.assign({ 'content-type': 'text/event-stream' }, cors));

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the baseline task set from the terminal, without the browser, and prints the table.
-//   GEMINI_API_KEY=... node tools/baseline.js gemini:gemini-3.8-flash gemini:gemini-3.5-flash-lite
-//   node tools/baseline.js ollama:llama3.2 gemini:gemini-3.8-flash        (Ollama needs no key)
+//   GEMINI_API_KEY=... node tools/baseline.js gemini:gemini-helium gemini:gemini-3.5-flash-lite
+//   node tools/baseline.js ollama:llama3.2 gemini:gemini-helium        (Ollama needs no key)
 // Keys: GEMINI_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY. Options: --break=no_answer (damage every first
 // reply to see the retry), --gap=4000 (milliseconds between requests, for free tier limits), --csv=out.csv.
 const fs = require('fs');
@@ -10,7 +10,7 @@ const args = process.argv.slice(2), opt = {};
 const picks = args.filter((a) => !a.startsWith('--'));
 args.filter((a) => a.startsWith('--')).forEach((a) => { const [k, v] = a.slice(2).split('='); opt[k] = v == null ? true : v; });
 const KEYS = { gemini: process.env.GEMINI_API_KEY, anthropic: process.env.ANTHROPIC_API_KEY, openai: process.env.OPENAI_API_KEY };
-const models = (picks.length ? picks : ['gemini:gemini-3.8-flash', 'gemini:gemini-3.5-flash-lite']).map((p) => {
+const models = (picks.length ? picks : ['gemini:gemini-helium', 'gemini:gemini-3.5-flash-lite']).map((p) => {
   const i = p.indexOf(':'); const provider = p.slice(0, i), model = p.slice(i + 1);
   return { provider, model, key: KEYS[provider], base: opt[provider + '-base'] };
 });

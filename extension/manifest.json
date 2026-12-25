@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "ISA FrameX",
-  "version": "2.0",
+  "version": "3.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1oFUgC13A82oCbyqBihhcIuI9oAePeHxL14ZY2B65tJ6E2j3dc3RLSo1MIzFcoTXhlVtqHPQ0dHqQJ8E2j2VH4/l9UD3IZnhsVYaXmeRAYHEO8gsv6D8oZHFwkqYzp+jMgLKmmTIF8aaGlMmXi/tXaF2Zyia0cBsI8o1GToektpszrVdJX+MKqlIesOg0LN47idhnOS3WZo5KGKQdPS+4/yldYpcrPyeOPNxVkQZkcCK7IQ5AMCJV2x0w6c2YFgoe6jN7RK0UPtLI71jmb+VxYA4XUqfA6l9IHEnNO7W2B5Ln4UmyrK1bUnhr64/CBYQHzWT0S+jLYEvmxS+d1wIuQIDAQAB",
   "description": "Fill the frame, lock the highest quality and ask Isa, an AI assistant, about what you are watching on YouTube and Netflix.",
   "icons": {
     "48": "icons/icon48.png",
@@ -9,7 +10,8 @@
     "512": "icons/icon512.png"
   },
   "permissions": [
-    "storage"
+    "storage",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "*://www.netflix.com/*",

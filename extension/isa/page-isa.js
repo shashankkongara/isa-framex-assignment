@@ -68,8 +68,9 @@
     }
   }
   function ytPlayer() {
-    var p = document.getElementById('movie_player');
-    return p && typeof p.getCurrentTime === 'function' ? p : null;
+    // Shorts have a player of their own. The other one can still be on the page then, with no size.
+    var all = ['movie_player', 'shorts-player'].map(function (n) { return document.getElementById(n); }).filter(function (p) { return p && typeof p.getCurrentTime === 'function'; });
+    return all.filter(function (p) { return p.offsetWidth > 0; })[0] || all[0] || null;
   }
   function ytTracks(p) {
     return attempt(function () { return p.getPlayerResponse().captions.playerCaptionsTracklistRenderer.captionTracks; }, []) || [];
@@ -85,7 +86,7 @@
     var details = attempt(function () { return p.getPlayerResponse().videoDetails; }, {}) || {};
     return {
       site: 'YouTube', id: d.video_id || '', title: d.title || details.title || document.title.replace(/ - YouTube$/, ''), channel: d.author || details.author || '',
-      description: details.shortDescription || '', live: !!details.isLiveContent && !(p.getDuration() > 0),
+      description: details.shortDescription || '', live: !!(d.isLive || details.isLive || (details.isLiveContent && !(p.getDuration() > 0))), advert: p.classList.contains('ad-showing'),
       duration: attempt(function () { return p.getDuration(); }, 0) || 0, time: attempt(function () { return p.getCurrentTime(); }, 0) || 0,
       paused: v ? v.paused : attempt(function () { return p.getPlayerState() !== 1; }, true),
       rate: attempt(function () { return p.getPlaybackRate(); }, 1), volume: attempt(function () { return p.getVolume() / 100; }, 1),
@@ -101,6 +102,29 @@
       by(function (t) { return /^en/.test(t.languageCode) && t.kind !== 'asr'; }) || by(function (t) { return /^en/.test(t.languageCode); }) ||
       by(function (t) { return t.kind !== 'asr'; }) || tracks[0] || null;
   }
+  // The lines of the page's "Show transcript" panel, asked for the way the page does, as a json3 caption file.
+  async function ytTranscript(id) {
+    var c = attempt(function () { return root.ytcfg.get('INNERTUBE_CONTEXT').client; }, null);
+    if (!c || !/^[\w-]{11}$/.test(id)) return '';
+    // The panel's address is a small binary message (protobuf) with the video's id in it.
+    var params = btoa('\xaa\x09\x0f\x0a\x0b' + id + '\x18\x04');
+    var r = await fetch('/youtubei/v1/get_panel?prettyPrint=false', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(4000),
+      body: JSON.stringify({ context: { client: { clientName: c.clientName, clientVersion: c.clientVersion, hl: c.hl || 'en' } }, panelId: 'PAmodern_transcript_view', params: params }) });
+    if (!r.ok) return '';
+    var lines = [];
+    (function walk(n) {
+      if (!n || typeof n !== 'object') return;
+      var g = n.transcriptSegmentViewModel;
+      if (g && g.simpleText && /^\d+(:\d+)+$/.test(g.timestamp)) {
+        lines.push({ tStartMs: g.timestamp.split(':').reduce(function (sum, x) { return sum * 60 + Number(x); }, 0) * 1000, segs: [{ utf8: g.simpleText }] });
+        return;
+      }
+      Object.keys(n).forEach(function (k) { walk(n[k]); });
+    })(await r.json());
+    lines.forEach(function (l, i) { l.dDurationMs = (lines[i + 1] ? Math.max(0, lines[i + 1].tStartMs - l.tStartMs) : 4000); });
+    return lines.length ? JSON.stringify({ events: lines }) : '';
+  }
   async function ytCaptions() {
     var p = ytPlayer();
     if (!p) return { text: '', lang: '' };
@@ -114,6 +138,9 @@
       if (t && t.length > 20) return { text: t, lang: lang };
     } catch (e) { /* fall through to the player's own copy */ }
     if (ytSeen[id]) return { text: ytSeen[id].text, lang: ytSeen[id].lang || lang };
+    // YouTube sometimes answers with an empty file. Its own transcript panel still has the words then.
+    var panel = await ytTranscript(id).catch(function () { return ''; });
+    if (panel) return { text: panel, lang: '' };
     // Last resort: have the player load the captions (kept invisible), read its copy, and put things back.
     var hide = document.createElement('style');
     hide.textContent = '.ytp-caption-window-container{visibility:hidden!important}';
@@ -126,6 +153,27 @@
       if (!cur) { attempt(function () { p.setOption('captions', 'track', {}); }); setTimeout(function () { hide.remove(); }, 400); }
     }
     return ytSeen[id] ? { text: ytSeen[id].text, lang: ytSeen[id].lang || lang } : { text: '', lang: '' };
+  }
+  // The top comments, asked for the way the page itself does: once for the list's address, once for the list.
+  async function ytComments() {
+    var p = ytPlayer(), id = p && attempt(function () { return p.getVideoData().video_id; }, ''), cfg = root.ytcfg;
+    var client = attempt(function () { return cfg.get('INNERTUBE_CONTEXT').client; }, null);
+    if (!id || !client) return { comments: [] };
+    var next = async function (body) {
+      var r = await fetch('/youtubei/v1/next?prettyPrint=false', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(Object.assign({ context: { client: { clientName: client.clientName, clientVersion: client.clientVersion, hl: client.hl || 'en' } } }, body)) });
+      return r.ok ? r.json() : {};
+    };
+    var token = '';
+    (function walk(n) {
+      if (token || !n || typeof n !== 'object') return;
+      if (n.itemSectionRenderer && n.itemSectionRenderer.sectionIdentifier === 'comment-item-section') { var m = /"token":"([^"]+)"/.exec(JSON.stringify(n)); if (m) { token = m[1]; return; } }
+      Object.keys(n).forEach(function (k) { walk(n[k]); });
+    })(await next({ videoId: id }));
+    if (!token) return { comments: [] };
+    var list = await next({ continuation: token });
+    return { comments: ((((list.frameworkUpdates || {}).entityBatchUpdate || {}).mutations) || []).map(function (m) { return m.payload && m.payload.commentEntityPayload; })
+      .filter(Boolean).slice(0, 20).map(function (c) { return { text: attempt(function () { return c.properties.content.content; }, '') || '', likes: attempt(function () { return c.toolbar.likeCountNotliked; }, '0') || '0' }; }) };
   }
   function ytAct(a) {
     var p = ytPlayer(), v = bigVideo();
@@ -325,6 +373,7 @@
     try {
       if (m.cmd === 'info') reply(IS_YOUTUBE ? ytInfo() : IS_NETFLIX ? nfInfo() : basicInfo(location.hostname));
       else if (m.cmd === 'captions') (IS_YOUTUBE ? ytCaptions() : IS_NETFLIX ? nfCaptions() : Promise.resolve({ text: '', lang: '' })).then(reply, function () { reply({ text: '', lang: '' }); });
+      else if (m.cmd === 'comments') (IS_YOUTUBE ? ytComments() : Promise.resolve({ comments: [] })).then(reply, function () { reply({ comments: [] }); });
       else if (m.cmd === 'act') reply(act(m.arg || {}));
       else reply(null);
     } catch (err) { reply(null); }

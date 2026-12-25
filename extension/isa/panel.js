@@ -152,7 +152,13 @@
       setTimeout(function () { if (isOpen && !shadow.activeElement && Date.now() - outsideDown > 600) try { ui.input.focus({ preventScroll: true }); } catch (x) { /* gone */ } }, 0);
     });
     ui.send = h('button', 'send'); ui.send.type = 'button';
-    ui.send.addEventListener('click', function () { if (view === 'compare') { if (cmpBusy) cmpStop(); else submit(); } else if (busy) stop(); else submit(); });
+    ui.send.addEventListener('click', function () { if (view === 'compare') { if (cmpBusy) cmpStop(); else submit(); } else if (busy && !asking) stop(); else submit(); });
+    // Agent: Isa works in steps with her tools, and shows each one.
+    ui.agent = h('button', 'agent'); ui.agent.type = 'button'; ui.agent.setAttribute('aria-label', 'Agent'); ui.agent.setAttribute('aria-pressed', 'false'); ui.agent.title = 'Agent: work in steps with tools';
+    ui.agent.appendChild(icon(['M5 5.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 0 0-3 0', 'M5 18.5a1.5 1.5 0 1 0 3 0 1.5 1.5 0 0 0-3 0', 'M16 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 0 0-3 0', 'M8 5.5h5a4.5 4.5 0 0 1 4.5 5', 'M8 18.5h5a4.5 4.5 0 0 0 4.5-5']));
+    ui.agent.appendChild(h('span', '', 'Agent'));
+    ui.agent.addEventListener('click', function () { agentOn = !agentOn; syncAgent(); send({ isa: 'set', patch: { agent: agentOn } }); if (!chat.turns.length) renderChips(null); focusInput(); });
+    bar.appendChild(ui.agent);
     bar.appendChild(ui.input);
     // The mic is only there when this browser can listen.
     if (ISA.speech.canListen()) {
@@ -178,7 +184,14 @@
     ui.send.setAttribute('aria-label', stopIcon ? 'Stop' : 'Send');
     ui.send.appendChild(stopIcon ? icon(['M7 7h10v10H7z'], true) : icon(['M12 19V5', 'M6 11l6-6 6 6']));
   }
-  function syncSend() { if (ui.send) setSendIcon(view === 'compare' ? !!cmpBusy : !!busy); }
+  var agentOn = false;
+  function syncAgent() {
+    if (!ui.agent) return;
+    ui.agent.classList.toggle('on', agentOn); ui.agent.setAttribute('aria-pressed', agentOn ? 'true' : 'false');
+    ui.agent.style.display = view === 'compare' ? 'none' : '';
+    if (view !== 'compare' && !hearing) ui.input.placeholder = asking ? 'Answer Isa' : agentOn ? 'Give Isa a task' : 'Ask Isa';
+  }
+  function syncSend() { if (ui.send) setSendIcon(view === 'compare' ? !!cmpBusy : !!busy && !asking); }
   function focusInput() { if (ui.input && (view === 'chat' || view === 'compare')) setTimeout(function () { try { ui.input.focus({ preventScroll: true }); } catch (e) { ui.input.focus(); } }, 30); }
 
   function mount() {
@@ -248,7 +261,7 @@
     if (v === 'settings') renderSettings();
     if (v === 'inspect') renderInspect();
     if (v === 'compare') renderCompare();
-    syncSend(); place();
+    syncSend(); syncAgent(); place();
     if (v === 'chat' || v === 'compare') focusInput();
   }
   function orbState(s) {
@@ -260,7 +273,8 @@
   function refreshSettings() {
     return send({ isa: 'settings' }).then(function (s) {
       if (!s) return;
-      settings = s;
+      settings = s; if (agentOn !== !!s.agent) { agentOn = !!s.agent; if (!chat.turns.length && !busy) renderChips(null); }
+      syncAgent();
       if (ui.bInspect) ui.bInspect.style.display = s.inspector ? '' : 'none';
       if (view === 'settings') renderSettings();
     });
@@ -295,7 +309,17 @@
     fill(modelLists[settings.provider] || prov.models);
     sel.addEventListener('change', function () { patch({ model: sel.value }); });
     g.appendChild(row('Model', sel));
-    if (prov.needsKey) {
+    var inDeck = settings.source === 'keydeck';
+    if (settings.canDeck) {
+      var from = h('div', 'seg'); from.setAttribute('role', 'group'); from.setAttribute('aria-label', 'Keys from');
+      [['paste', 'Paste'], ['keydeck', 'KeyDeck']].forEach(function (k) {
+        var b = h('button', settings.source === k[0] ? 'on' : '', k[1]); b.type = 'button';
+        b.addEventListener('click', function () { if (settings.source !== k[0]) { modelLists = {}; ui.linkNote = ui.modelNote = ''; patch({ source: k[0] }); } }); from.appendChild(b);
+      });
+      g.appendChild(row('Keys', from));
+    }
+    if (prov.needsKey && inDeck) g.appendChild(row('Key', deckName(settings.keys[settings.provider])));
+    else if (prov.needsKey) {
       // Not a password field: on a site where Chrome keeps a login (Netflix), a password field next to another text
       // field looks like a sign-in form, and Chrome filled the site's email and password into them. The key is
       // hidden with dots by CSS instead, and anything the browser fills in by itself is ignored.
@@ -309,12 +333,42 @@
       g.appendChild(row('Key', key));
     }
     v.appendChild(g);
+    if (inDeck && settings.deckError) v.appendChild(h('div', 'note', settings.deckError));
     var g2 = h('div', 'group');
     if (settings.provider !== 'ollama') g2.appendChild(switchRow('Web search', settings.search, function (on) { patch({ search: on }); }));
     g2.appendChild(switchRow('Reply inspector', settings.inspector, function (on) { patch({ inspector: on }); }));
     v.appendChild(g2);
+    // Where the agent can save and send. Same field as the key: hidden, and ignored when Chrome fills it in by itself.
+    var g3 = h('div', 'group'), links = settings.links || {};
+    g3.appendChild(row('Notion', inDeck ? deckName(links.notion) : secretField('notion', 'Notion token', links.notion, 'Paste token')));
+    g3.appendChild(row('Telegram', inDeck ? deckName(links.telegram) : secretField('telegram', 'Telegram bot token', links.telegram, 'Paste bot token')));
+    if (links.telegram) {
+      var tg = h('button', 'chip', links.chat || 'Find my chat'); tg.type = 'button';
+      tg.addEventListener('click', function () { tg.textContent = 'Looking'; send({ isa: 'telegramChat' }).then(function (r) { if (r && r.settings) settings = r.settings; ui.linkNote = r && r.error || ''; renderSettings(); }); });
+      g3.appendChild(row('Telegram chat', tg));
+    }
+    if (inDeck && settings.pasted) {
+      var old = h('button', 'chip', 'Remove'); old.type = 'button'; old.addEventListener('click', function () { patch({ forget: true }); });
+      g3.appendChild(row('Pasted keys', old));
+    }
+    v.appendChild(g3);
+    if (ui.linkNote) v.appendChild(h('div', 'note', ui.linkNote));
     if (ui.modelNote) v.appendChild(h('div', 'note', ui.modelNote));
     if (!modelLists[settings.provider] && (!prov.needsKey || settings.keys[settings.provider])) loadModels();
+  }
+  // The name of a key in KeyDeck, never the key.
+  function deckName(name) { return h('div', 'deck', name || (settings.deckError ? '\u2013' : 'Not in KeyDeck')); }
+  function secretField(name, label, masked, hint) {
+    var f = h('input', 'secret'); f.type = 'text'; f.id = 'isa-' + name; f.name = 'isa-' + name + '-' + Date.now().toString(36); f.autocomplete = 'off'; f.spellcheck = false;
+    f.setAttribute('autocapitalize', 'off'); f.setAttribute('data-lpignore', 'true'); f.setAttribute('data-1p-ignore', 'true'); f.setAttribute('data-form-type', 'other');
+    f.placeholder = masked || hint; f.setAttribute('aria-label', label);
+    var saveIt = function () {
+      var filled = false; try { filled = f.matches(':autofill') || f.matches(':-webkit-autofill'); } catch (e) { /* older browser */ }
+      var val = f.value.trim(); f.value = ''; if (filled || !val) return;
+      var p = {}; p[name] = val; ui.linkNote = name === 'telegram' && !/^\d+:[\w-]{20,}$/.test(val) ? 'That is not a bot token. It looks like 123456:ABC\u2026' : ''; patch(p);
+    };
+    f.addEventListener('change', saveIt); f.addEventListener('paste', function () { setTimeout(saveIt, 0); });
+    return f;
   }
   function loadModels() {
     var p = settings.provider;
@@ -330,6 +384,10 @@
   var lastInfo = null, startersShown = '';
   function starters() {
     var i = lastInfo || {}, out = [];
+    // Tasks one model call can't do: they need the captions, the picture, Wikipedia or exact arithmetic.
+    if (agentOn) return i.captionTracks && i.captionTracks.length
+      ? ['Make notes and save them to Notion', 'Fact-check a claim from this video', 'Remind me before the best moment']
+      : ['Make notes and save them to Notion', 'Look at three moments and tell me what this is'];
     if (i.paused && i.time > 1) out.push('What am I looking at?');
     out.push(i.time > 120 ? 'Catch me up' : 'What is this video about?');
     if (i.captionTracks && i.captionTracks.length) out.push('What did they just say?');
@@ -364,6 +422,152 @@
       });
     });
   }
+  // ---------- the agent's steps ----------
+  // One row per step, added while the agent works: why, which tool with which arguments, and what came back.
+  // A click on a row opens the full arguments and result.
+  function callText(s) { return s.tool + '(' + Object.keys(s.args).map(function (k) { return typeof s.args[k] === 'string' ? '"' + short(s.args[k], 90) + '"' : Array.isArray(s.args[k]) ? short(s.args[k].join(' / '), 90) : s.args[k]; }).join(', ') + ')'; }
+  function short(t, n) { t = String(t).replace(/\s+/g, ' '); return t.length > n ? t.slice(0, n - 1) + '\u2026' : t; }
+  function resultText(s) {
+    var r = s.result || {}, t = ISA.captions.stamp;
+    if (r.error) return r.error;
+    if (s.tool === 'search_captions') return r.times_said ? 'Said ' + (r.times_said === 1 ? 'once' : r.times_said + ' times') + ', at ' + r.matches.slice(0, 4).map(function (m) { return t(m.seconds); }).join(', ') + (r.matches.length > 4 ? ' \u2026' : '') : 'Never said in those words';
+    if (s.tool === 'read_captions') return r.words ? r.words + ' words from ' + t(r.from_seconds) + ' to ' + t(r.to_seconds) : 'Nothing is said there';
+    if (s.tool === 'look_at_frame') return 'Saw the picture at ' + t(r.seconds);
+    if (s.tool === 'look_up_wikipedia') return r.articles.length ? r.articles.map(function (a) { return a.title; }).join(', ') : 'No article found';
+    if (s.tool === 'calculate') return '= ' + r.result;
+    if (s.tool === 'video_details') return short([r.title, r.channel_or_episode].filter(Boolean).join(' \u00b7 ') || r.site, 120);
+    if (s.tool === 'watch_video') return 'Watched and listened from ' + t(r.from_seconds) + ' to ' + t(r.to_seconds);
+    if (s.tool === 'read_comments') return r.comments.length + ' comment' + (r.comments.length === 1 ? '' : 's');
+    if (s.tool === 'search_web') return r.pages.length ? short(r.pages.map(function (p) { return p.title; }).join(', '), 160) : 'Nothing found';
+    if (s.tool === 'read_page') return short(r.title, 100) + (r.parts > 1 ? ' \u00b7 part ' + r.part + ' of ' + r.parts : '');
+    if (s.tool === 'ask_person') return short(r.answer, 160);
+    if (s.tool === 'find_in_notion') return r.places.length ? short(r.places.map(function (p) { return p.title; }).join(', '), 160) : 'Nothing found';
+    if (s.tool === 'save_to_notion') return 'Saved: ' + short(r.title, 80) + ' \u00b7 ' + r.where;
+    if (s.tool === 'send_to_telegram') return 'Sent';
+    if (s.tool === 'remind_at') return 'Reminder set for ' + t(r.set_for_seconds);
+    return JSON.stringify(r).slice(0, 160);
+  }
+  function addStep(slot, s) {
+    if (!slot.steps) { slot.steps = h('div', 'steps'); slot.rows = {}; slot.box.insertBefore(slot.steps, slot.box.firstChild); }
+    var row = h('div', 'step run'), top = h('button', 'stop'); top.type = 'button'; top.setAttribute('aria-expanded', 'false');
+    var dot = h('span', 'sdot', String(s.n)), txt = h('span', 'stxt');
+    txt.appendChild(h('span', 'swhy', s.thought)); txt.appendChild(h('code', 'scall', callText(s)));
+    var out = h('span', 'sout', s.tool === 'ask_person' ? 'Waiting for you' : 'Working'); txt.appendChild(out);
+    top.appendChild(dot); top.appendChild(txt); row.appendChild(top);
+    var more = h('div', 'smore'); more.style.display = 'none'; row.appendChild(more);
+    top.addEventListener('click', function () {
+      var on = more.style.display === 'none';
+      if (on) { clear(more); more.appendChild(jblock('Arguments', JSON.stringify(s.args, null, 2), false)); more.appendChild(jblock('Result', JSON.stringify(s.result, null, 2) || '', false)); }
+      more.style.display = on ? '' : 'none'; top.setAttribute('aria-expanded', on ? 'true' : 'false');
+    });
+    slot.steps.appendChild(row); slot.rows[s.n] = { row: row, out: out, step: s }; scrollDown();
+  }
+  function stepResult(slot, s) {
+    var r = slot.rows && slot.rows[s.n]; if (!r) return;
+    r.step.result = s.result; r.step.ok = s.ok;
+    r.row.classList.remove('run'); r.row.classList.toggle('bad', !s.ok); r.out.textContent = resultText(r.step); scrollDown();
+  }
+  function stepsDone(slot, turn) {
+    if (slot.rows) Object.keys(slot.rows).forEach(function (n) { var r = slot.rows[n]; if (r.row.classList.contains('run')) { r.row.classList.remove('run'); r.row.classList.add('bad'); r.out.textContent = 'Not finished'; } });
+    if (!turn.calls) return;
+    var line = h('div', 'ssum');
+    line.appendChild(h('span', '', turn.calls + ' model call' + (turn.calls > 1 ? 's' : '') + ' \u00b7 ' + turn.steps.length + ' tool call' + (turn.steps.length === 1 ? '' : 's') + ' \u00b7 ' + (turn.ms / 1000).toFixed(1) + ' s'));
+    if (turn.log) { line.appendChild(h('span', 'grow')); line.appendChild(copyBtn(function () { return turn.log; }, 'Copy log')); }
+    if (!slot.steps) { slot.steps = h('div', 'steps'); slot.box.insertBefore(slot.steps, slot.box.firstChild); }
+    slot.steps.appendChild(line);
+  }
+
+  // The two tools that need the player.
+  function waitFor(test, ms) {
+    return new Promise(function (done) { var end = Date.now() + ms; (function again() { Promise.resolve(test()).then(function (ok) { if (ok || Date.now() > end) done(!!ok); else setTimeout(again, 120); }); })(); });
+  }
+  async function frameAt(seconds) {
+    var was = await pageReq('info', null, 1500); if (!was) return { error: 'The player did not answer. Use read_captions, or answer without the picture.' };
+    // While an advert runs, the picture is the advert's and the player can't jump.
+    if (was.advert) {
+      if (!await waitFor(function () { return pageReq('info', null, 1000).then(function (i) { return i && !i.advert; }); }, 12000)) return { error: 'An advert is playing, so the video\'s picture can\'t be read now. Go on with the other tools and try again later.' };
+      was = await pageReq('info', null, 1500) || was;
+    }
+    // A live stream only has the picture of this moment, and its clock keeps running.
+    var live = was.live || !(was.duration > 0);
+    if (live && Math.abs(was.time - seconds) > 60) return { error: 'This is live, so only the picture of this moment can be read. Ask for ' + Math.floor(was.time) + ' seconds.' };
+    if (live || Math.abs(was.time - seconds) < 1) { var now = await grabFrame(); return now ? { image: now } : { error: 'This video\'s picture is protected and can\'t be read. Use the captions.' }; }
+    if (!was.paused) await pageReq('act', { type: 'pause', value: 0, text: '' }, 3000);
+    var img = null;
+    try {
+      await pageReq('act', { type: 'seek', value: seconds, text: '' }, 3000);
+      var there = await waitFor(function () { var v = mainVideo(); return pageReq('info', null, 1000).then(function (i) { return i && Math.abs(i.time - seconds) < 2 && v && !v.seeking && v.readyState >= 2; }); }, 7000);
+      // The new picture is painted a moment after the seek is done.
+      if (there) { await new Promise(function (r) { setTimeout(r, 250); }); img = await grabFrame(); }
+      else return { error: 'The video did not load at ' + seconds + ' seconds in time. Try once more, or use read_captions.' };
+    } finally {
+      // Always back to where the person was, also after a stop or an error.
+      await pageReq('act', { type: 'seek', value: was.time, text: '' }, 3000);
+      if (!was.paused) await pageReq('act', { type: 'play', value: 0, text: '' }, 3000);
+    }
+    return img ? { image: img } : { error: 'This video\'s picture is protected and can\'t be read. Use the captions.' };
+  }
+  // Reminders the agent set. The playback is watched once a second for as long as any are waiting.
+  var reminders = [], remindTimer = 0;
+  function remindAt(a) {
+    reminders.push({ at: a.seconds, note: a.note, key: currentKey });
+    if (!remindTimer) remindTimer = setInterval(watchReminders, 1000);
+    return { ok: true };
+  }
+  function watchReminders() {
+    pageReq('info', null, 900).then(function (i) {
+      if (!i) return;
+      var key = i.site + ':' + (i.id || i.title);
+      reminders = reminders.filter(function (r) {
+        if (r.key !== key) return false;                    // another video: the note no longer means anything
+        // While the agent is looking at a frame further on, the player is not where the person is.
+        if (looking || i.time < r.at) return true;
+        toast(r.note, i.time); return false;
+      });
+      if (!reminders.length) { clearInterval(remindTimer); remindTimer = 0; }
+    });
+  }
+  var looking = 0;
+  function toast(note) {
+    build(); mount();
+    var r = playerRect(), t = h('div', 'toast'); t.setAttribute('role', 'status');
+    t.appendChild(icon(SPARK, true)); t.appendChild(h('span', '', note));
+    t.style.left = r.left + 16 + 'px'; t.style.top = r.top + 16 + 'px'; t.style.maxWidth = Math.max(180, Math.min(360, r.right - r.left - 32)) + 'px';
+    shadow.appendChild(t);
+    setTimeout(function () { t.classList.add('gone'); setTimeout(function () { t.remove(); }, 400); }, 8000);
+  }
+  // A question from the agent, with its options as buttons. Anything typed in the bar is an answer too.
+  var asking = null;
+  function askPerson(a) {
+    if (!busy) return Promise.resolve(null);
+    var b = busy;
+    return new Promise(function (done) {
+      var box = h('div', 'askp'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', a.question);
+      box.appendChild(h('p', '', a.question));
+      var opts = h('div', 'askopts');
+      a.options.forEach(function (o) { var c = h('button', 'chip', o); c.type = 'button'; c.addEventListener('click', function () { answerPerson(o); }); opts.appendChild(c); });
+      box.appendChild(opts); b.slot.box.insertBefore(box, b.slot.body);
+      if (b.slot.status.parentNode) b.slot.status.style.display = 'none';
+      asking = { done: done, box: box, b: b };
+      ui.input.placeholder = 'Answer Isa'; orbState(''); syncSend(); scrollDown(); setOpen(true); focusInput();
+    });
+  }
+  function answerPerson(text) {
+    var k = asking; if (!k) return;
+    asking = null; k.box.remove(); k.b.slot.status.style.display = '';
+    ui.input.value = ''; syncSend(); syncAgent();
+    if (text != null) orbState('think');
+    k.done(text == null ? null : { answer: text });
+  }
+  function runPanelTool(m) {
+    if (m.name === 'ask_person') return askPerson(m.args);
+    if (m.name === 'read_comments') return pageReq('comments', null, 14000);
+    if (m.name === 'remind_at') return Promise.resolve(remindAt(m.args));
+    if (m.name !== 'look_at_frame') return Promise.resolve(null);
+    looking++;
+    return frameAt(m.args.seconds).catch(function () { return null; }).then(function (r) { looking--; return r; });
+  }
+
   function addAnswer() {
     var a = h('div', 'a'), status = h('div', 'status'), body = h('div', 'a');
     body.style.padding = '0';
@@ -372,6 +576,8 @@
   }
   function finishAnswer(slot, turn) {
     if (slot.status.parentNode) slot.status.remove();
+    if (turn.steps && !slot.steps) turn.steps.forEach(function (s) { addStep(slot, s); stepResult(slot, s); });
+    if (turn.steps) stepsDone(slot, turn);
     if (turn.failed) { clear(slot.body); slot.body.appendChild(h('p', 'err', turn.failed)); jsonTag(slot.box, turn); scrollDown(); return; }
     renderText(slot.body, turn.reply.answer);
     (turn.notes || []).forEach(function (n) { slot.body.appendChild(h('p', 'err', n)); });
@@ -413,8 +619,8 @@
   function jsonTag(box, turn, always) {
     var c = turn.check;
     if (!c || !c.length || !(always || (settings && settings.inspector))) return;
-    var ok = !turn.failed, label = ok ? (c.length > 1 ? 'JSON \u2713 valid after 1 retry' : 'JSON \u2713 valid') : 'JSON \u2717 rejected twice';
-    var tag = h('button', 'jtag ' + (ok ? (c.length > 1 ? 'retry' : 'good') : 'bad'), label); tag.type = 'button'; tag.setAttribute('aria-expanded', 'false');
+    var ok = !turn.failed, label = turn.calls ? c.length + ' model call' + (c.length > 1 ? 's' : '') + ' \u00b7 JSON' : ok ? (c.length > 1 ? 'JSON \u2713 valid after 1 retry' : 'JSON \u2713 valid') : 'JSON \u2717 rejected twice';
+    var tag = h('button', 'jtag ' + (ok ? (c.length > 1 && !turn.calls ? 'retry' : 'good') : 'bad'), label); tag.type = 'button'; tag.setAttribute('aria-expanded', 'false');
     var body = h('div', 'jbody'); body.style.display = 'none';
     var built = false;
     // Built on first open: what was sent (the whole conversation so far, as the model got it) and what came back.
@@ -459,7 +665,7 @@
     if (!chat.turns.length) return;
     store(true).then(function (list) {
       // Pictures stay in this chat only; they are not written to History.
-      var copy = JSON.parse(JSON.stringify(chat, function (k, val) { return k === 'image' || k === 'check' ? undefined : val; }));
+      var copy = JSON.parse(JSON.stringify(chat, function (k, val) { return k === 'image' || k === 'check' || k === 'log' ? undefined : typeof val === 'string' && val.length > 4000 ? val.slice(0, 4000) + ' \u2026' : val; }));
       list = [copy].concat(list.filter(function (c) { return c.id !== chat.id; })).slice(0, 200);
       store(false, list);
     });
@@ -616,7 +822,7 @@
       onEnd: function (t, why, audio) {
         hearing = null; duck(false); orbState(''); if (ui.orb) ui.orb.level(0);
         if (ui.mic) { ui.mic.classList.remove('on'); ui.mic.setAttribute('aria-pressed', 'false'); }
-        ui.input.placeholder = view === 'compare' ? 'Ask both models' : 'Ask Isa';
+        ui.input.placeholder = view === 'compare' ? 'Ask both models' : agentOn ? 'Give Isa a task' : 'Ask Isa';
         var quit = function (say) { caption(''); ui.input.value = typed; if (conversation && voiceMode) setVoice(false); if (say) notice(say); };
         if (why === 'denied') return quit('Allow the microphone for this site to talk to Isa.');
         if (why === 'failed' && !audio) return quit('The microphone is not available here.');
@@ -786,6 +992,13 @@
     if (!busy || !m || m.id !== busy.id) return;
     // The words of a spoken question, once they are known, replace the browser's rough guess in the chat.
     if (m.t === 'heard') { if (m.text) { busy.q = m.text; busy.qEl.textContent = m.text; } return; }
+    if (m.t === 'tool') {
+      var tb = busy;
+      runPanelTool(m).then(function (r) { try { port.postMessage({ t: 'toolResult', id: tb.id, call: m.call, result: r }); } catch (e) { /* gone */ } });
+      return;
+    }
+    if (m.t === 'step') { busy.slot.status.textContent = 'Working'; addStep(busy.slot, { n: m.n, thought: m.thought, tool: m.tool, args: m.args }); orbState('think'); return; }
+    if (m.t === 'stepResult') { stepResult(busy.slot, m); return; }
     if (m.t === 'look') {
       // The model asked to see the frame.
       var lb = busy; lb.slot.status.textContent = 'Looking';
@@ -794,6 +1007,9 @@
       grabFrame().then(function (img) { if (busy !== lb) return; lb.image = img; try { port.postMessage({ t: 'frame', id: lb.id, image: img }); } catch (e) { /* gone */ } });
     } else if (m.t === 'delta') {
       if (m.answer) { if (busy.slot.status.parentNode) busy.slot.status.remove(); orbState('speak'); if (ui.orb) ui.orb.pulse(); renderText(busy.slot.body, m.answer); scrollDown(); }
+    } else if (m.t === 'wait') {
+      if (!busy.slot.status.parentNode) busy.slot.box.insertBefore(busy.slot.status, busy.slot.body);
+      busy.slot.status.textContent = 'The model is busy. Trying again in ' + m.seconds + ' s';
     } else if (m.t === 'stage') {
       if (m.what === 'search' && busy.slot.status.parentNode) busy.slot.status.textContent = 'Searching the web';
     } else if (m.t === 'retry') {
@@ -802,19 +1018,23 @@
       busy.slot.status.textContent = 'Checking the answer'; orbState('think');
     } else if (m.t === 'done') {
       var b = busy, res = m.result;
-      inspected.unshift({ q: b.q, attempts: res.attempts || [], ok: res.ok, when: Date.now() }); inspected = inspected.slice(0, 10);
+      inspected.unshift({ q: b.q, attempts: res.attempts || [], ok: res.ok, agent: !!res.steps, when: Date.now() }); inspected = inspected.slice(0, 10);
       if (view === 'inspect') renderInspect();
       if (res.reply && typeof res.reply.heard === 'string') { if (res.reply.heard.trim()) { b.q = res.reply.heard.trim(); b.qEl.textContent = b.q; } delete res.reply.heard; }
       if (!b.q) { b.q = 'Spoken question'; b.qEl.textContent = b.q; }
       // What the schema check found, for the JSON tag under the answer (Assignment version).
       var check = (res.attempts || []).map(function (a) { return { ok: a.ok, error: a.error || '', raw: String(a.raw || '').slice(0, 6000), damaged: a.damaged || '', request: a.request || null }; });
+      if (res.steps) return endTurn(b, Object.assign(res.ok ? { reply: res.reply, sources: res.sources } : { failed: res.error }, { model: res.model, check: check, steps: res.steps, calls: res.calls, ms: res.ms, log: res.log }));
       if (!res.ok) return endTurn(b, { failed: res.error, check: check, model: res.model });
       runActions(res.reply.actions).then(function (notes) { endTurn(b, { reply: res.reply, sources: res.sources, model: res.model, notes: notes, image: res.looked ? b.image : null, check: check }); });
     } else if (m.t === 'error') endTurn(busy, { failed: m.message });
     else if (m.t === 'stopped') endTurn(busy, { failed: 'Stopped.' });
   }
+  var pinger = 0;
   function endTurn(b, turn) {
     if (busy !== b) return;
+    if (asking) answerPerson(null);
+    clearInterval(pinger);
     busy = null;
     turn.q = b.q; chat.turns.push(turn);
     finishAnswer(b.slot, turn);
@@ -832,6 +1052,7 @@
     if (transcribing) return;
     var t = ui.input.value.trim();
     if (view === 'compare') { if (!t || cmpBusy) return; ui.input.value = ''; return askCompare(t); }
+    if (asking) { if (t) answerPerson(t.slice(0, 500)); return; }
     if (!t || busy) return;
     // Typing is not voice mode.
     if (voiceMode) setVoice(false);
@@ -878,11 +1099,11 @@
     syncSend(); orbState('think'); b.slot.status.textContent = 'Thinking'; if (voiceMode) voiceLabel('Thinking');
     refreshSettings().then(function () {
       if (busy !== b) return;
-      if (settings && !settings.ready) { endTurn(b, { failed: 'Add your ' + settings.providers[settings.provider].name + ' key in Settings.' }); show('settings'); return; }
+      if (settings && !settings.ready) { endTurn(b, { failed: settings.deckError || 'Add your ' + settings.providers[settings.provider].name + ' key in ' + (settings.source === 'keydeck' ? 'KeyDeck.' : 'Settings.') }); show('settings'); return; }
       return gather().then(function (ctx) {
         if (busy !== b) return;
         if (!chat.turns.length) { chat.videoId = ctx.id || ''; chat.site = ctx.site; chat.title = ctx.title; chat.when = Date.now(); }
-        b.slot.status.textContent = statusFor(text, ctx);
+        var agent = agentOn; b.slot.status.textContent = agent ? 'Working' : statusFor(text, ctx);
         var told = chat.turns.filter(function (t) { return t.reply && !t.quick; }).slice(-8), lastPic = -1;
         told.forEach(function (t, i) { if (t.image) lastPic = i; });
         var history = told.map(function (t, i) { return { q: t.q, a: JSON.stringify(t.reply), image: i === lastPic ? t.image : null }; });
@@ -890,10 +1111,12 @@
         var go = function (img) {
           if (busy !== b) return;
           b.image = img || null;
-          try { connect().postMessage({ t: 'ask', id: b.id, question: text, context: ctx, history: history, breakMode: mode, image: b.image, audio: audio || '', hint: [ctx.title, ctx.channel].filter(Boolean).join(', ') }); }
+          // Chrome stops an extension's worker after 30 quiet seconds; a long search or an unanswered question is one.
+          clearInterval(pinger); if (agent) pinger = setInterval(function () { try { if (port) port.postMessage({ t: 'ping' }); } catch (e) { /* gone */ } }, 15000);
+          try { connect().postMessage({ t: 'ask', id: b.id, question: text, context: ctx, history: history, agent: agent, breakMode: mode, image: b.image, audio: audio || '', hint: [ctx.title, ctx.channel].filter(Boolean).join(', ') }); }
           catch (e) { port = null; endTurn(b, { failed: 'The extension was updated. Reload the page.' }); }
         };
-        if (VISUAL.test(text)) { b.slot.status.textContent = 'Looking'; return grabFrame().then(go); }
+        if (!agent && VISUAL.test(text)) { b.slot.status.textContent = 'Looking'; return grabFrame().then(go); }
         go(null);
       });
     });
@@ -1259,7 +1482,7 @@
         if (a.sent) { t.appendChild(h('p', '', 'Sent back to the model:')); t.appendChild(h('pre', '', a.sent)); }
         v.appendChild(t);
       });
-      if (!it.ok && it.attempts.length === 2) v.appendChild(h('div', 'note', 'Both attempts were rejected. No third request was sent.'));
+      if (!it.ok && !it.agent && it.attempts.length === 2) v.appendChild(h('div', 'note', 'Both attempts were rejected. No third request was sent.'));
     });
   }
 

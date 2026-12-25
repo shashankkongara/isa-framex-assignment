@@ -8,7 +8,7 @@
 
   var PROVIDERS = {
     gemini: { name: 'Gemini', base: 'https://generativelanguage.googleapis.com', needsKey: true,
-      models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-neon'] },
+      models: ['gemini-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-neon'] },
     ollama: { name: 'Ollama', base: 'http://localhost:11434', needsKey: false, models: [] },
     anthropic: { name: 'Claude', base: 'https://api.anthropic.com', needsKey: true,
       models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'] },
@@ -56,7 +56,7 @@
     try {
       res = await (fetchFn || fetch)(url, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, headers), body: JSON.stringify(body), signal: signal });
     } catch (e) {
-      if (e && e.name === 'AbortError') throw e;
+      if (e && (e.name === 'AbortError' || e.isa)) throw e;
       throw fail(provider === 'ollama' ? 'Ollama is not running on this computer.' : 'Could not reach ' + PROVIDERS[provider].name + '. Check the connection.', 0);
     }
     if (!res.ok) { var t = ''; try { t = await res.text(); } catch (e) { /* no body */ } throw explain(provider, res.status, t); }
@@ -69,9 +69,10 @@
   var noSearch = {};
 
   function geminiBody(o, search) {
-    var gen = { responseMimeType: 'application/json', responseJsonSchema: o.schema };
+    // Without a schema the reply is plain text (a web search: Gemini often skips the search when it has to write JSON).
+    var gen = o.schema ? { responseMimeType: 'application/json', responseJsonSchema: o.schema } : {};
     // Gemini 3 and later take a thinking level; "low" is the lowest all of them accept.
-    if (/gemini-([3-9]|\d\d)/.test(o.model)) gen.thinkingConfig = { thinkingLevel: 'low' };
+    if (/gemini-([3-9]|\d\d|helium)/.test(o.model)) gen.thinkingConfig = { thinkingLevel: 'low' };
     var body = {
       systemInstruction: { parts: [{ text: o.system }] },
       contents: o.messages.map(function (m) {
@@ -121,7 +122,7 @@
   // Runs with web search when it is switched on. Some models don't take search and JSON output together:
   // on a refusal (HTTP 400) the request goes again without search, and that is remembered for the model.
   async function withSearch(provider, model, o, run) {
-    var id = provider + ':' + model, search = !!o.search && !noSearch[id];
+    var id = provider + ':' + model + (o.schema ? '' : ':text'), search = !!o.search && !noSearch[id];
     try { return await run(search); }
     catch (e) {
       if (search && e && e.status === 400) { noSearch[id] = true; if (o.onReset) o.onReset(); return run(false); }
@@ -169,7 +170,7 @@
         messages: o.messages.map(function (m) {
           return { role: m.role, content: m.image ? [{ type: 'image', source: { type: 'base64', media_type: m.image.mime, data: m.image.data } }, { type: 'text', text: m.content }] : m.content };
         }),
-        output_config: { effort: 'low', format: { type: 'json_schema', schema: o.schema } } };
+        output_config: o.schema ? { effort: 'low', format: { type: 'json_schema', schema: o.schema } } : { effort: 'low' } };
       if (search) body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }];
       return postStream('anthropic', o.base + '/v1/messages',
         { 'x-api-key': o.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, body, reader, o.signal, o.fetch).then(function () {
@@ -199,8 +200,8 @@
       var body = { model: o.model, instructions: o.system, stream: true, store: false,
         input: o.messages.map(function (m) {
           return { role: m.role, content: m.image ? [{ type: 'input_text', text: m.content }, { type: 'input_image', image_url: 'data:' + m.image.mime + ';base64,' + m.image.data }] : m.content };
-        }),
-        text: { format: { type: 'json_schema', name: 'isa_reply', strict: true, schema: o.schema } } };
+        }) };
+      if (o.schema) body.text = { format: { type: 'json_schema', name: 'isa_reply', strict: true, schema: o.schema } };
       if (/^(o\d|gpt-([5-9]|\d\d))/i.test(o.model)) body.reasoning = { effort: 'low' };
       if (search) body.tools = [{ type: 'web_search' }];
       return postStream('openai', o.base + '/v1/responses', { authorization: 'Bearer ' + o.key }, body, reader, o.signal, o.fetch).then(function () {
@@ -286,12 +287,12 @@
   // What was said in a short recording (base64 WAV), written out by Gemini. Much better than the browser's own
   // recognition with names, accents and a video playing in the background. Resolves to the text, '' for silence.
   async function transcribe(o) {
-    var base = String(o.base || PROVIDERS.gemini.base).replace(/\/+$/, ''), f = o.fetch || fetch, model = o.model || 'gemini-3.8-flash';
+    var base = String(o.base || PROVIDERS.gemini.base).replace(/\/+$/, ''), f = o.fetch || fetch, model = o.model || 'gemini-helium';
     var prompt = 'Write down exactly what the person says in this recording, in the language they speak, with normal punctuation. ' +
       'They are speaking to an assistant about a video they are watching' + (o.hint ? ' (' + String(o.hint).slice(0, 300) + ')' : '') + '. ' +
       'The video may be playing quietly in the background: leave that out. Reply with only their words and nothing else. If they say nothing, reply with nothing.';
     var gen = { temperature: 0 };
-    if (/gemini-([3-9]|\d\d)/.test(model)) gen.thinkingConfig = { thinkingLevel: 'low' };
+    if (/gemini-([3-9]|\d\d|helium)/.test(model)) gen.thinkingConfig = { thinkingLevel: 'low' };
     var res = await f(base + '/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
       { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': o.key }, signal: o.signal,
         body: JSON.stringify({ contents: [{ parts: [{ inlineData: { mimeType: 'audio/wav', data: o.audio } }, { text: prompt }] }], generationConfig: gen }) });
@@ -301,7 +302,27 @@
     return text.replace(/\s+/g, ' ').replace(/^["“]|["”]$/g, '').trim().slice(0, 2000);
   }
 
-  var api = { transcribe: transcribe, speak: speak, speakStream: speakStream, PROVIDERS: PROVIDERS, chat: chat, listModels: listModels, displayName: displayName, geminiBody: geminiBody };
+  // A second look at a public YouTube video: Gemini opens the video itself, listens to the sound and sees one
+  // frame every five seconds. No times are asked for, because they are not reliable for a part of a video.
+  async function watchVideo(o) {
+    var base = String(o.base || PROVIDERS.gemini.base).replace(/\/+$/, ''), f = o.fetch || fetch, model = String(o.model || 'gemini-helium').replace(/^models\//, '');
+    var prompt = 'Go through this part of the video from start to end and write down, in order and in the language spoken, what a careful note-taker needs:\n' +
+      'SAID: every point made, step explained and claim, close to the words used, with names, numbers, versions and commands exactly as spoken.\n' +
+      'ON SCREEN: text, code, commands, menu paths, settings, slides, charts and names that are shown, copied exactly.\n' +
+      'UNCLEAR: anything you could not hear or read well. Do not guess it.\n' +
+      'Only what is in the video, nothing you know from elsewhere. At most 1500 words. Give no times.' + (o.focus ? '\nPay special attention to: ' + String(o.focus).slice(0, 300) : '');
+    var gen = {};
+    if (/gemini-([3-9]|\d\d|helium)/.test(model)) gen.thinkingConfig = { thinkingLevel: 'low' };
+    var res = await f(base + '/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
+      { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': o.key }, signal: o.signal,
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ fileData: { fileUri: o.url }, videoMetadata: { startOffset: o.from + 's', endOffset: o.to + 's', fps: 0.2 } }, { text: prompt }] }], generationConfig: gen }) });
+    if (!res.ok) throw explain('gemini', res.status, await res.text());
+    var j = await res.json(), text = '';
+    ((j.candidates || [])[0] && (j.candidates[0].content || {}).parts || []).forEach(function (p) { if (!p.thought && typeof p.text === 'string') text += p.text; });
+    return text.trim();
+  }
+
+  var api = { watchVideo: watchVideo, transcribe: transcribe, speak: speak, speakStream: speakStream, PROVIDERS: PROVIDERS, chat: chat, listModels: listModels, displayName: displayName, geminiBody: geminiBody };
   if (typeof module !== 'undefined') module.exports = api;
   else { root.ISA = root.ISA || {}; root.ISA.providers = api; }
 })(typeof globalThis !== 'undefined' ? globalThis : this);

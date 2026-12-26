@@ -7,6 +7,8 @@
 A Chrome extension for YouTube and Netflix. It removes black bars, locks the best quality, and adds **Isa**, an AI agent
 that works on the video you are watching. Made by Shashank Kongara. Session 3 assignment of EAG V4 (The School of AI).
 
+This repository is the assignment version. It builds on [isa-frameX](https://github.com/shashankkongara/isa-frameX), the extension's main repository.
+
 **Demo video:** _YouTube link goes here_
 
 ## What the agent does

@@ -9,8 +9,6 @@ that works on the video you are watching. Made by Shashank Kongara. Session 3 as
 
 This repository is the assignment version. It builds on [isa-frameX](https://github.com/shashankkongara/isa-frameX), the extension's main repository.
 
-**Demo video:** _YouTube link goes here_
-
 ## What the agent does
 Turn on **Agent** in Isa's panel and give it a task, for example:
 
